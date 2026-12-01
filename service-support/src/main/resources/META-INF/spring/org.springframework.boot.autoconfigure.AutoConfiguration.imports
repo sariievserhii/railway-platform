@@ -1,0 +1,2 @@
+com.railway.support.web.ServiceSupportWebAutoConfiguration
+com.railway.support.jpa.JpaGuardsAutoConfiguration

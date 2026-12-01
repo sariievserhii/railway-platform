@@ -1,0 +1,55 @@
+# Defaults for every servlet business service (lowest precedence: application.yml or env vars override them).
+server:
+  # client IP for the audit log = first X-Forwarded-For entry, set by the nginx edge (services aren't published)
+  forward-headers-strategy: framework
+spring:
+  datasource:
+    username: ${DB_USER}       # per-service least-privilege login (see .env); no default on purpose
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate       # the schema is owned by Liquibase; Hibernate only checks it matches
+    open-in-view: false        # no lazy loading during view rendering: transactions end in the service layer
+    properties:
+      # reads: safety net against N+1 for any lazy association not covered by an @EntityGraph
+      hibernate.default_batch_fetch_size: 50
+      # writes: send many INSERT/UPDATEs as one JDBC batch instead of one round trip per row
+      # (e.g. a line's stops, or every trip cancelled by a line closure). Ordering groups same-table
+      # statements so they can share a batch. Note: entities with IDENTITY ids still insert one by one.
+      hibernate.jdbc.batch_size: 50
+      hibernate.order_inserts: true
+      hibernate.order_updates: true
+  mvc:
+    problemdetails:
+      enabled: true            # RFC 9457 error bodies
+  cloud:
+    circuitbreaker:
+      resilience4j:
+        # run protected calls on the caller's thread: keeps the security context (JWT propagation) and the
+        # tracing context; timeouts come from the HTTP client instead of a TimeLimiter thread
+        disable-thread-pool: true
+      bulkhead:
+        resilience4j:
+          # no hidden 25-call bulkhead: its rejections would count as downstream failures and open the circuit
+          # under a burst of legitimate requests (e.g. many dispatchers booking at once) while the other
+          # service is perfectly healthy. Incoming concurrency is bounded by Tomcat and the gateway's per-user cap.
+          enabled: false
+
+railway:
+  security:
+    # tokens come from Keycloak (realm "railway"); services only verify them with the realm's public keys
+    jwk-set-uri: ${JWKS_URI:https://localhost:8443/auth/realms/railway/protocol/openid-connect/certs}
+    issuer: ${JWT_ISSUER:https://localhost/auth/realms/railway}
+
+eureka:
+  client:
+    service-url:
+      # contains the registry credentials: http://eureka:<password>@host:8761/eureka
+      defaultZone: ${EUREKA_URL}
+    registry-fetch-interval-seconds: 5
+  instance:
+    prefer-ip-address: true
+    # unique per replica, so several instances can register side by side
+    instance-id: ${spring.application.name}:${HOSTNAME:${COMPUTERNAME:local}}:${server.port}
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15   # evict crashed instances quickly (default 90s)
