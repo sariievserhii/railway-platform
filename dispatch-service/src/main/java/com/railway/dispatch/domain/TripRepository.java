@@ -1,5 +1,7 @@
 package com.railway.dispatch.domain;
 
+import org.jspecify.annotations.NullMarked;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +25,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
  * </ul>
  * Verified by TripQueryCountIT.
  */
+@NullMarked
 public interface TripRepository extends JpaRepository<Trip, Long>, JpaSpecificationExecutor<Trip> {
 
     @Override

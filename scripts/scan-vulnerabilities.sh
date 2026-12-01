@@ -6,7 +6,7 @@
 #   sh scripts/scan-vulnerabilities.sh            # all images (build ours first: docker compose build)
 #   sh scripts/scan-vulnerabilities.sh ours       # only our service images (fast, for CI on every build)
 # Exit code 1 when anything was found, so CI can fail the build. Full reports: reports/trivy/*.txt (git-ignored, survives mvn clean)
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 export MSYS_NO_PATHCONV=1   # Git Bash on Windows: keep /var/run/docker.sock etc. as Linux paths
 TRIVY_IMAGE=aquasec/trivy:0.76.2
 OUT=reports/trivy; mkdir -p "$OUT"

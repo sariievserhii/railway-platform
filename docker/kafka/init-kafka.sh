@@ -3,15 +3,15 @@
 # anything not granted here is denied: e.g. dispatch-service cannot publish fake "line closed" events.
 set -eu
 sh /opt/railway/client-admin.sh
-K=/opt/kafka/bin
-B=kafka:9092
-C="--bootstrap-server $B --command-config /tmp/admin.properties"
+# admin CLI tools against the broker, authenticated with the admin client config written above
+topics() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --command-config /tmp/admin.properties "$@"; }
+acls()   { /opt/kafka/bin/kafka-acls.sh   --bootstrap-server kafka:9092 --command-config /tmp/admin.properties "$@"; }
 
 for topic in railway.trip-events railway.line-events; do
-  $K/kafka-topics.sh $C --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1
+  topics --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1
 done
 
-acl() { $K/kafka-acls.sh $C --add "$@"; }
+acl() { acls --add "$@"; }
 
 # line-service: produces line status changes
 acl --allow-principal User:line_service --operation Write --operation Describe --topic railway.line-events
@@ -24,5 +24,5 @@ acl --allow-principal User:notification_service --operation Read --operation Des
     --topic railway.trip-events --topic railway.line-events
 acl --allow-principal User:notification_service --operation Read --group notification-service
 
-$K/kafka-acls.sh $C --list
+acls --list
 echo "kafka-init done"

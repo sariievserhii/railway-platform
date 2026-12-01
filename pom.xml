@@ -37,11 +37,19 @@
         <!-- must match the OpenTelemetry SDK managed by Spring Boot (1.68.0) -->
         <opentelemetry-logback-appender.version>2.34.0-alpha</opentelemetry-logback-appender.version>
         <archunit.version>1.5.1</archunit.version>
-        <!-- security overrides of transitive versions (found by scripts/scan-vulnerabilities.sh);
-             remove each once Spring Boot / Spring Cloud manage a fixed version themselves -->
-        <lz4-java.version>1.11.4</lz4-java.version> <!-- via kafka-clients: CVE-2026-106451 -->
-        <guava.version>33.7.2-jre</guava.version>    <!-- via Eureka: CVE-2026-102554 -->
-        <snappy-java.version>1.1.10.9</snappy-java.version> <!-- via kafka-clients: CVE-2026-108106 -->
+        <!-- security overrides of transitive versions (found by scripts/scan-vulnerabilities.sh and IntelliJ's
+             vulnerable-library inspection); remove each once Spring Boot / Spring Cloud ship a fixed version -->
+        <!-- versions Spring Boot manages: overriding its property is the supported way -->
+        <tomcat.version>11.0.29</tomcat.version>              <!-- embedded server: CVE-2026-116561 (9.1) and more -->
+        <postgresql.version>42.7.15</postgresql.version>      <!-- JDBC driver -->
+        <commons-codec.version>1.23.0</commons-codec.version> <!-- via Eureka: CVE-2026-119078 (9.1) -->
+        <!-- not managed by Spring Boot: pinned in dependencyManagement below -->
+        <lz4-java.version>1.11.4</lz4-java.version>           <!-- via kafka-clients: CVE-2026-106451 -->
+        <guava.version>33.8.0-jre</guava.version>             <!-- via Eureka: CVE-2026-102554, CVE-2026-118042 -->
+        <snappy-java.version>1.1.10.12</snappy-java.version>  <!-- via kafka-clients: CVE-2026-108106, -108104 -->
+        <bouncycastle.version>1.87</bouncycastle.version>     <!-- via gateway/Eureka: CVE-2026-103605 (7.5) and more -->
+        <httpclient4.version>4.5.14</httpclient4.version>     <!-- Eureka's legacy HTTP client: CVE-2020-13956 -->
+        <objenesis.version>3.6</objenesis.version>            <!-- tests only (Mockito): CVE-2026-116486 -->
     </properties>
 
     <dependencyManagement>
@@ -60,6 +68,21 @@
                 <groupId>org.xerial.snappy</groupId>
                 <artifactId>snappy-java</artifactId>
                 <version>${snappy-java.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk18on</artifactId>
+                <version>${bouncycastle.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.httpcomponents</groupId>
+                <artifactId>httpclient</artifactId>
+                <version>${httpclient4.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.objenesis</groupId>
+                <artifactId>objenesis</artifactId>
+                <version>${objenesis.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.tngtech.archunit</groupId>

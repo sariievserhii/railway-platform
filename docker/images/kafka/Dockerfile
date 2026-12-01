@@ -10,8 +10,8 @@ RUN apk upgrade --no-cache
 
 ARG LZ4_VERSION=1.11.4
 ARG LZ4_SHA256=58c8e0b813960d2a248e050c353baea73139b48a2ffc55382d42c69707e17325
-ARG SNAPPY_VERSION=1.1.10.9
-ARG SNAPPY_SHA256=35228628442e4b9797681c7cbd3b26594f6da3379159dbd0cb07094ed3aece0d
+ARG SNAPPY_VERSION=1.1.10.12
+ARG SNAPPY_SHA256=1c03ce77b3f2e926c25a952612e372404d80bc88c6c8052bede964804fabd732
 # checksums are pinned here (not fetched from the same server as the jar), so a tampered download fails the build
 RUN set -eu; cd /opt/kafka/libs; \
     rm -f lz4-java-*.jar snappy-java-*.jar; \

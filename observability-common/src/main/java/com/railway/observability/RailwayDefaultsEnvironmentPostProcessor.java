@@ -1,5 +1,7 @@
 package com.railway.observability;
 
+import org.jspecify.annotations.NullMarked;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
@@ -22,6 +24,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
  * so a service only states what is specific to it. (Spring Boot's {@code spring.config.import} would do the
  * opposite: imported files take precedence over the importing one.)
  */
+@NullMarked
 public class RailwayDefaultsEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 
     static final String LOCATION = "classpath*:META-INF/railway/defaults/*.yml";

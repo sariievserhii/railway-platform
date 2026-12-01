@@ -8,6 +8,7 @@ import com.railway.gateway.security.ApiRateLimitFilter;
 import com.railway.security.test.TestJwt;
 import com.railway.test.containers.RedisContainers;
 
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -66,18 +67,13 @@ class GatewayRateLimitIT {
 
     /** The in-flight counter must return to zero however requests end, or a user would slowly lock themselves out. */
     @Test
-    void concurrencySlotsAreReleasedAfterEveryRequest() throws InterruptedException {
+    void concurrencySlotsAreReleasedAfterEveryRequest() {
         String token = TestJwt.bearer("slot-user", "VIEWER");
         for (int i = 0; i < 3; i++) { // includes requests rejected downstream (no backend -> fallback 503)
             status(token);
         }
-        long inFlight = -1;
-        for (int i = 0; i < 50 && inFlight != 0; i++) { // the release is asynchronous: give it a moment
-            inFlight = limiter.inFlight("slot-user").block();
-            if (inFlight != 0) {
-                Thread.sleep(20);
-            }
-        }
-        assertThat(inFlight).isZero();
+        // the release is asynchronous: give it a moment
+        Awaitility.await().atMost(Duration.ofSeconds(2)).pollInterval(Duration.ofMillis(20))
+                .untilAsserted(() -> assertThat(limiter.inFlight("slot-user").block()).isZero());
     }
 }

@@ -3,6 +3,7 @@ package com.railway.station.domain;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -38,6 +39,7 @@ public class Station {
     private Double longitude;
 
     @Column(nullable = false)
+    @Setter
     private boolean active = true;
 
     /** Optimistic locking: concurrent edits of the same station -> the later commit fails instead of silently overwriting. */
@@ -60,6 +62,4 @@ public class Station {
         this.latitude = latitude;
         this.longitude = longitude;
     }
-
-    public void setActive(boolean active) { this.active = active; }
 }

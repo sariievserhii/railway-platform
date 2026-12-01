@@ -1,5 +1,7 @@
 package com.railway.station.config;
 
+import org.jspecify.annotations.NullMarked;
+
 import java.io.IOException;
 
 import jakarta.servlet.FilterChain;
@@ -15,6 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * load balancer spread requests across station-service replicas.
  */
 @Component
+@NullMarked
 public class InstanceHeaderFilter extends OncePerRequestFilter {
 
     private final String instanceId;
@@ -26,6 +29,8 @@ public class InstanceHeaderFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        // our own diagnostic header, not a standard one
+        //noinspection UastIncorrectHttpHeaderInspection
         response.setHeader("X-Served-By", instanceId);
         chain.doFilter(request, response);
     }

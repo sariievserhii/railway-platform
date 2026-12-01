@@ -1,0 +1,14 @@
+{
+  "properties": [
+    {
+      "name": "railway.security.jwk-set-uri",
+      "type": "java.lang.String",
+      "description": "Keycloak realm's JWKS endpoint: the public keys used to verify access-token signatures."
+    },
+    {
+      "name": "railway.security.issuer",
+      "type": "java.lang.String",
+      "description": "Expected 'iss' claim: the public URL of the Keycloak realm. Tokens from any other issuer are rejected."
+    }
+  ]
+}

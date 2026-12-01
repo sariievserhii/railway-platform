@@ -3,13 +3,17 @@
 # instance can be listed while its JVM is still booting) and all gateway circuit breakers are CLOSED.
 # Tokens: Keycloak client-credentials grant; client secrets come from .env (scripts/init-env.sh).
 # TLS: certificates are verified against the internal CA (certs/ca.crt).
-cd "$(dirname "$0")/.."
-set -a; . ./.env; set +a
+cd "$(dirname "$0")/.." || exit 1
+# generated secrets, see scripts/init-env.sh
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
 BASE=${BASE_URL:-https://localhost}
 # Windows (schannel) curl fails on a private CA without a CRL unless revocation checks are best-effort;
 # other curl builds verify the same way without that flag (and older ones would reject it)
 REVOKE=$(curl -V | grep -q Schannel && echo --ssl-revoke-best-effort)
-CURL="curl -s --cacert certs/ca.crt $REVOKE"
+CURL="curl -s --cacert certs/ca.crt ${REVOKE}"
 
 token() { # $1 = role (admin, viewer, ...), $2 = client secret
   $CURL -X POST "$BASE/auth/realms/railway/protocol/openid-connect/token" \
@@ -17,7 +21,7 @@ token() { # $1 = role (admin, viewer, ...), $2 = client secret
     --data-urlencode "client_secret=$2" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
 }
 
-for i in $(seq 1 100); do
+for _ in $(seq 1 100); do
   VIEWER=$(token viewer "$VIEWER_CLIENT_SECRET")
   ok=0
   if [ -n "$VIEWER" ]; then

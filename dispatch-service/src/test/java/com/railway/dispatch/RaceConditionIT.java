@@ -52,7 +52,8 @@ class RaceConditionIT extends AbstractDispatchIT {
                 trainRepository.lockByNumber(train.getNumber());
                 locked.countDown();
                 try {
-                    release.await(20, TimeUnit.SECONDS); // safety valve, so the test ends even if the timeout is ignored
+                    // safety valve so the test ends even if the lock timeout is ignored; timing out here is fine
+                    boolean ignored = release.await(20, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

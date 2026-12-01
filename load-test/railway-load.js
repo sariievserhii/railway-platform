@@ -14,6 +14,9 @@
 //   dispatch    - dispatchers registering trains and driving full trip lifecycles     (ramping VUs)
 //   contention  - bursts of dispatchers fighting for the SAME train: exactly one schedule must win per round,
 //                 others get 409 -> exercises the pessimistic lock + partial unique index under load
+// k6 runtime, not Node: modules and __ENV are provided by k6, and k6 calls the exported options/setup/teardown
+/* global __ENV */
+// noinspection NpmUsedModulesInstalled,JSUnusedGlobalSymbols
 import http from 'k6/http';
 import { check, group, sleep } from 'k6';
 import { Counter } from 'k6/metrics';

@@ -44,8 +44,10 @@ public class RailwaySecurityConfiguration {
         return registration;
     }
 
+    // every service declares exactly one AuthorizationRules bean; the IDE sees all services' beans at once
+    @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     @Bean
-    SecurityFilterChain railwaySecurityFilterChain(HttpSecurity http, AuthorizationRules rules) throws Exception {
+    SecurityFilterChain railwaySecurityFilterChain(HttpSecurity http, AuthorizationRules rules) {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

@@ -42,10 +42,10 @@ public class LineServiceClient implements LineDirectory {
                 return Optional.ofNullable(restClient.get().uri("/api/lines/{code}", code).retrieve().body(LineJson.class))
                         .map(LineJson::toLineInfo);
             } catch (HttpClientErrorException.NotFound e) {
-                return Optional.<LineInfo>empty();
+                return Optional.empty();
             }
         }, throwable -> {
-            log.warn("line-service unavailable: {}", throwable.toString());
+            log.warn("line-service unavailable: {}", String.valueOf(throwable));
             throw new DependencyUnavailableException(
                     "line-service is unavailable, cannot verify line " + code + ". Try again later.", throwable);
         });
@@ -54,7 +54,8 @@ public class LineServiceClient implements LineDirectory {
     /** line-service's response body (only the fields we read). */
     record LineJson(String code, LineStatus status, List<StopJson> stops) {
         LineInfo toLineInfo() {
-            return new LineInfo(code, LineContract.toState(status), stops.stream()
+            // a line without stops may come back as null rather than []
+            return new LineInfo(code, LineContract.toState(status), (stops == null ? List.<StopJson>of() : stops).stream()
                     .sorted(Comparator.comparingInt(StopJson::order))
                     .map(StopJson::stationCode)
                     .toList());

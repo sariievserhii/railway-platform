@@ -1,6 +1,3 @@
-DB_USER: unused   # Testcontainers' @ServiceConnection supplies the real datasource
-DB_PASSWORD: unused
-EUREKA_URL: http://localhost:1/eureka
 railway:
   security:
     jwk-set-uri: http://localhost:1/unused   # replaced by TestJwt#decoder via @TestBean
@@ -8,6 +5,8 @@ railway:
 eureka:
   client:
     enabled: false
+    service-url:
+      defaultZone: http://localhost:1/eureka   # never contacted: the client is disabled
 management:
   otlp:
     metrics:

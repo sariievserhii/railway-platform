@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Objects;
 
 import com.railway.security.Roles;
 import com.railway.security.test.TestJwt;
@@ -132,7 +133,7 @@ class StationApiIT {
                 .hasStatus(HttpStatus.CREATED);
 
         MvcTestResult get = mvc.get().uri("/api/stations/ETAG-1").header(HttpHeaders.AUTHORIZATION, operator).exchange();
-        String etag = get.getResponse().getHeader(HttpHeaders.ETAG);
+        String etag = Objects.requireNonNull(get.getResponse().getHeader(HttpHeaders.ETAG), "ETag header missing");
         assertThat(etag).isEqualTo("\"0\"");
 
         // first editor wins and receives a new ETag

@@ -19,6 +19,7 @@ public class RedisContainers {
 
     @Bean
     @ServiceConnection(name = "redis")
+    @SuppressWarnings("resource") // a Spring bean: the context stops and closes the container on shutdown
     GenericContainer<?> redis() {
         return new GenericContainer<>(IMAGE).withExposedPorts(6379);
     }

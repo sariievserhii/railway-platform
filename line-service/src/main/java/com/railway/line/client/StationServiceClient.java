@@ -39,7 +39,7 @@ public class StationServiceClient implements StationDirectory {
             List<StationJson> found = restClient.get()
                     .uri(uri -> uri.path("/api/stations/batch").queryParam("codes", codes.toArray()).build())
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<StationJson>>() { });
+                    .body(new ParameterizedTypeReference<>() { });
             Set<String> activeCodes = found == null ? Set.of() : found.stream()
                     .filter(StationJson::active)
                     .map(StationJson::code)
@@ -47,7 +47,7 @@ public class StationServiceClient implements StationDirectory {
             Set<String> missing = codes.stream().filter(c -> !activeCodes.contains(c)).collect(Collectors.toSet());
             return StationVerification.verified(missing);
         }, throwable -> {
-            log.warn("station-service unavailable, accepting stops unverified: {}", throwable.toString());
+            log.warn("station-service unavailable, accepting stops unverified: {}", String.valueOf(throwable));
             return StationVerification.unavailable();
         });
     }

@@ -45,7 +45,7 @@ public class ApiExceptionHandler {
         };
     }
 
-    /** @Version mismatch: someone else changed the row between our read and our write. */
+    /** {@code @Version} mismatch: someone else changed the row between our read and our write. */
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ProblemDetail optimisticConflict(OptimisticLockingFailureException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,

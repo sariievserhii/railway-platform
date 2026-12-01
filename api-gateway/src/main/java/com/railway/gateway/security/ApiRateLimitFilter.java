@@ -1,5 +1,8 @@
 package com.railway.gateway.security;
 
+import org.jspecify.annotations.NullMarked;
+
+import java.security.Principal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -34,6 +37,7 @@ import reactor.core.publisher.Mono;
  */
 @Component
 @Slf4j
+@NullMarked
 public class ApiRateLimitFilter implements GlobalFilter, Ordered {
 
     static final long ALLOWED = 0;
@@ -79,7 +83,7 @@ public class ApiRateLimitFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         return exchange.getPrincipal()
-                .map(principal -> principal.getName())
+                .map(Principal::getName)
                 .defaultIfEmpty("anonymous")
                 .flatMap(user -> acquire(user).flatMap(verdict -> {
                     if (verdict == ALLOWED) {

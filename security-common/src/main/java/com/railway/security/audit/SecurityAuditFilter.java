@@ -1,5 +1,7 @@
 package com.railway.security.audit;
 
+import org.jspecify.annotations.NullMarked;
+
 import java.io.IOException;
 import java.util.Set;
 
@@ -24,6 +26,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Runs <b>outside</b> the Spring Security chain, so it also sees requests the chain rejects;
  * {@link PrincipalCapture} (inside the chain) tells it who the caller was.
  */
+@NullMarked
 public class SecurityAuditFilter extends OncePerRequestFilter {
 
     static final String PRINCIPAL_ATTRIBUTE = SecurityAuditFilter.class.getName() + ".principal";

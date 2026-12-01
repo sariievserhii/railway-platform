@@ -1,0 +1,22 @@
+{
+  "properties": [
+    {
+      "name": "railway.gateway.rate-limit.requests-per-second",
+      "type": "java.lang.Integer",
+      "defaultValue": 200,
+      "description": "Per authenticated user: requests allowed per second across all gateway replicas (counted in Redis)."
+    },
+    {
+      "name": "railway.gateway.rate-limit.max-concurrent-requests",
+      "type": "java.lang.Integer",
+      "defaultValue": 50,
+      "description": "Per authenticated user: requests allowed in flight at the same time across all gateway replicas."
+    },
+    {
+      "name": "railway.gateway.rate-limit.in-flight-ttl",
+      "type": "java.time.Duration",
+      "defaultValue": "60s",
+      "description": "Safety net for slots leaked by a crashed gateway: the in-flight counter expires after this much user idle time."
+    }
+  ]
+}

@@ -2,11 +2,9 @@ package com.railway.security;
 
 import java.security.interfaces.RSAPublicKey;
 import java.util.Collection;
-import java.util.List;
 
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
@@ -75,6 +73,8 @@ public final class JwtSupport {
     }
 
     static OAuth2TokenValidator<Jwt> validator(String issuer) {
+        // a token WITHOUT an aud claim hands null to the predicate: keep the check, it turns that into a clean 401
+        //noinspection ConstantValue
         OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<Collection<String>>(JwtClaimNames.AUD,
                 aud -> aud != null && aud.contains(AUDIENCE));
         return new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer), audience);
@@ -86,10 +86,7 @@ public final class JwtSupport {
         authorities.setAuthoritiesClaimName(ROLES_CLAIM);
         authorities.setAuthorityPrefix("ROLE_");
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            Collection<GrantedAuthority> granted = authorities.convert(jwt);
-            return granted == null ? List.of() : granted;
-        });
+        converter.setJwtGrantedAuthoritiesConverter(authorities);
         converter.setPrincipalClaimName(USERNAME_CLAIM);
         return converter;
     }

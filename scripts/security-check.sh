@@ -3,13 +3,17 @@
 #   sh load-test/wait-ready.sh && sh scripts/security-check.sh
 # Safe to re-run: the account used for the lockout test (viewer, a human account no script logs in with) is
 # unlocked again at the end through Keycloak's admin API.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 # Requirements: curl >= 7.66 (--parallel), OpenSSL 3 (s_client -starttls postgres / -verify_hostname).
 # macOS ships LibreSSL as "openssl": brew install openssl@3 and put $(brew --prefix openssl@3)/bin first in PATH.
 openssl version 2>/dev/null | grep -qE '^OpenSSL [3-9]' || {
   echo "security-check needs OpenSSL 3.x as 'openssl' (found: $(openssl version 2>/dev/null || echo none))." >&2
   echo "macOS: brew install openssl@3 && export PATH=\"\$(brew --prefix openssl@3)/bin:\$PATH\"" >&2; exit 2; }
-set -a; . ./.env; set +a
+# generated secrets, see scripts/init-env.sh
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
 E=${BASE_URL:-https://localhost}              # the public edge
 KC=https://localhost:8443/auth                # Keycloak admin (this machine only)
 REALM=$E/auth/realms/railway/protocol/openid-connect
@@ -22,11 +26,11 @@ check() { # $1 description, $2 expected, $3 actual
 # TLS verified against the internal CA. Windows (schannel) curl also needs revocation checks to be best-effort:
 # a private CA publishes no CRL. Other curl builds don't need (and older ones don't know) that flag.
 REVOKE=$(curl -V | grep -q Schannel && echo --ssl-revoke-best-effort)
-c() { curl -s --cacert certs/ca.crt $REVOKE "$@"; }
+c() { curl -s --cacert certs/ca.crt ${REVOKE:+"$REVOKE"} "$@"; }
 code() { c -o /dev/null -w '%{http_code}' "$@"; }
 json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 token() { # $1 role -> client-credentials token of railway-<role>-bot
-  secret=$(eval echo \$"$(echo "$1" | tr a-z A-Z)_CLIENT_SECRET")
+  secret=$(eval echo \$"$(echo "$1" | tr '[:lower:]' '[:upper:]')_CLIENT_SECRET")
   c -X POST "$REALM/token" --data-urlencode grant_type=client_credentials \
     --data-urlencode "client_id=railway-$1-bot" --data-urlencode "client_secret=$secret" | json_field access_token
 }
@@ -44,27 +48,27 @@ KCADMIN=$(c -X POST "$KC/realms/master/protocol/openid-connect/token" --data-url
   --data-urlencode "password=$KEYCLOAK_ADMIN_PASSWORD" | json_field access_token)
 kc_admin() { c -H "Authorization: Bearer $KCADMIN" "$KC/admin/realms/railway$1"; }
 EXP=$(( $(date +%s) + 600 ))
-ADMIN_CLAIMS=$(printf '{"iss":"https://localhost/auth/realms/railway","aud":"railway-api","sub":"attacker","preferred_username":"attacker","roles":["ADMIN"],"exp":%s}' $EXP | b64url)
+ADMIN_CLAIMS=$(printf '{"iss":"https://localhost/auth/realms/railway","aud":"railway-api","sub":"attacker","preferred_username":"attacker","roles":["ADMIN"],"exp":%s}' "$EXP" | b64url)
 
 echo "== 1. Authentication and token forgery"
 check "machine clients obtain Keycloak tokens (client credentials)" yes "$([ -n "$VIEWER" ] && [ -n "$ADMIN" ] && echo yes || echo no)"
-check "no token -> rejected" 401 "$(code $E/api/stations)"
+check "no token -> rejected" 401 "$(code "$E/api/stations")"
 H=$(printf '{"alg":"HS256","typ":"JWT"}' | b64url)
 SIG=$(printf '%s.%s' "$H" "$ADMIN_CLAIMS" | openssl dgst -sha256 -hmac 'dev-only-secret-change-me-in-prod-0123456789' -binary | b64url)
-check "admin token forged with the OLD committed HS256 secret" 401 "$(code -H "Authorization: Bearer $H.$ADMIN_CLAIMS.$SIG" $E/api/trains)"
-check "unsigned token (alg:none)" 401 "$(code -H "Authorization: Bearer $(printf '{"alg":"none"}' | b64url).$ADMIN_CLAIMS." $E/api/trains)"
+check "admin token forged with the OLD committed HS256 secret" 401 "$(code -H "Authorization: Bearer $H.$ADMIN_CLAIMS.$SIG" "$E/api/trains")"
+check "unsigned token (alg:none)" 401 "$(code -H "Authorization: Bearer $(printf '{"alg":"none"}' | b64url).$ADMIN_CLAIMS." "$E/api/trains")"
 KEY=$(mktemp); openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$KEY" 2>/dev/null
 H=$(printf '{"alg":"RS256","typ":"JWT","kid":"attacker"}' | b64url)
 SIG=$(printf '%s.%s' "$H" "$ADMIN_CLAIMS" | openssl dgst -sha256 -sign "$KEY" -binary | b64url); rm -f "$KEY"
-check "admin token signed with the attacker's own RSA key" 401 "$(code -H "Authorization: Bearer $H.$ADMIN_CLAIMS.$SIG" $E/api/trains)"
+check "admin token signed with the attacker's own RSA key" 401 "$(code -H "Authorization: Bearer $H.$ADMIN_CLAIMS.$SIG" "$E/api/trains")"
 V_HEAD=$(echo "$VIEWER" | cut -d. -f1); V_SIG=$(echo "$VIEWER" | cut -d. -f3)
-check "real viewer token with roles edited to ADMIN (signature kept)" 401 "$(code -H "Authorization: Bearer $V_HEAD.$ADMIN_CLAIMS.$V_SIG" $E/api/trains)"
-check "genuine Keycloak token from another realm (master admin) is not accepted" 401 "$(code -H "Authorization: Bearer $KCADMIN" $E/api/trains)"
-check "the gateway's old home-made password login no longer exists" 404 "$(code -X POST -H "$J" -d '{"username":"admin","password":"x"}' $E/auth/token)"
-check "Keycloak JWKS exposes no private key material" 0 "$(c $REALM/certs | grep -cE '"(d|p|q|dp|dq|qi)":')"
+check "real viewer token with roles edited to ADMIN (signature kept)" 401 "$(code -H "Authorization: Bearer $V_HEAD.$ADMIN_CLAIMS.$V_SIG" "$E/api/trains")"
+check "genuine Keycloak token from another realm (master admin) is not accepted" 401 "$(code -H "Authorization: Bearer $KCADMIN" "$E/api/trains")"
+check "the gateway's old home-made password login no longer exists" 404 "$(code -X POST -H "$J" -d '{"username":"admin","password":"x"}' "$E/auth/token")"
+check "Keycloak JWKS exposes no private key material" 0 "$(c "$REALM/certs" | grep -cE '"(d|p|q|dp|dq|qi)":')"
 
 echo "== 2. Identity provider (Keycloak): passwords, MFA, brute force"
-check "password grant is disabled (passwords only on Keycloak's login page)" yes "$(c -X POST $REALM/token -d grant_type=password -d client_id=railway-web -d username=viewer --data-urlencode "password=$VIEWER_PASSWORD" | grep -q unauthorized_client && echo yes || echo no)"
+check "password grant is disabled (passwords only on Keycloak's login page)" yes "$(c -X POST "$REALM/token" -d grant_type=password -d client_id=railway-web -d username=viewer --data-urlencode "password=$VIEWER_PASSWORD" | grep -q unauthorized_client && echo yes || echo no)"
 REALM_JSON=$(kc_admin "")
 check "realm requires TLS for every request" yes "$(echo "$REALM_JSON" | grep -q '"sslRequired":"all"' && echo yes || echo no)"
 check "password policy: >= 12 chars, not the username, no reuse" yes "$(echo "$REALM_JSON" | grep -q 'length(12) and notUsername and passwordHistory(3)' && echo yes || echo no)"
@@ -87,27 +91,27 @@ check "after 5 wrong guesses even the right password is refused (lockout)" REJEC
 check "failed logins are visible as Keycloak events" yes "$([ "$(kc_admin '/events?type=LOGIN_ERROR&max=50' | grep -o '"type":"LOGIN_ERROR"' | wc -l)" -gt 0 ] && echo yes || echo no)"
 VIEWER_ID=$(kc_admin '/users?username=viewer&exact=true' | sed -n 's/^\[{"id":"\([^"]*\)".*/\1/p')
 [ -n "$VIEWER_ID" ] && c -X DELETE -H "Authorization: Bearer $KCADMIN" "$KC/admin/realms/railway/attack-detection/brute-force/users/$VIEWER_ID"
-check "Keycloak admin console is not reachable through the edge" 403 "$(code $E/auth/admin/master/console/)"
-check "Keycloak admin REST API is not reachable through the edge" 403 "$(code -H "Authorization: Bearer $KCADMIN" $E/auth/admin/realms/railway)"
-check "master realm (Keycloak administrators) is not reachable through the edge" 403 "$(code $E/auth/realms/master/.well-known/openid-configuration)"
+check "Keycloak admin console is not reachable through the edge" 403 "$(code "$E/auth/admin/master/console/")"
+check "Keycloak admin REST API is not reachable through the edge" 403 "$(code -H "Authorization: Bearer $KCADMIN" "$E/auth/admin/realms/railway")"
+check "master realm (Keycloak administrators) is not reachable through the edge" 403 "$(code "$E/auth/realms/master/.well-known/openid-configuration")"
 
 echo "== 3. Authorization (privilege escalation)"
-check "viewer tries to schedule a trip" 403 "$(code -X POST -H "Authorization: Bearer $VIEWER" -H "$J" $E/api/trips -d '{"trainNumber":"IC-743","lineCode":"L1","scheduledDeparture":"2026-12-01T08:00:00Z"}')"
-check "operator (not dispatcher) tries to depart a trip" 403 "$(code -X POST -H "Authorization: Bearer $OPERATOR" $E/api/trips/1/depart)"
-check "viewer tries to close a line" 403 "$(code -X PATCH -H "Authorization: Bearer $VIEWER" -H "$J" $E/api/lines/L1/status -d '{"status":"CLOSED"}')"
-check "non-admin reads actuator internals" 403 "$(code -H "Authorization: Bearer $OPERATOR" $E/actuator/circuitbreakers)"
-check "circuit-breaker fallback endpoint called directly" 403 "$(code -H "Authorization: Bearer $OPERATOR" $E/fallback/line-service)"
-check "anonymous health shows no internal details" 0 "$(c $E/actuator/health | grep -c components)"
+check "viewer tries to schedule a trip" 403 "$(code -X POST -H "Authorization: Bearer $VIEWER" -H "$J" "$E/api/trips" -d '{"trainNumber":"IC-743","lineCode":"L1","scheduledDeparture":"2026-12-01T08:00:00Z"}')"
+check "operator (not dispatcher) tries to depart a trip" 403 "$(code -X POST -H "Authorization: Bearer $OPERATOR" "$E/api/trips/1/depart")"
+check "viewer tries to close a line" 403 "$(code -X PATCH -H "Authorization: Bearer $VIEWER" -H "$J" "$E/api/lines/L1/status" -d '{"status":"CLOSED"}')"
+check "non-admin reads actuator internals" 403 "$(code -H "Authorization: Bearer $OPERATOR" "$E/actuator/circuitbreakers")"
+check "circuit-breaker fallback endpoint called directly" 403 "$(code -H "Authorization: Bearer $OPERATOR" "$E/fallback/line-service")"
+check "anonymous health shows no internal details" 0 "$(c "$E/actuator/health" | grep -c components)"
 
 echo "== 4. Input attacks and abuse"
 check "SQL injection in a query parameter (handled as plain text)" 200 "$(code -H "Authorization: Bearer $VIEWER" "$E/api/stations?city=%27%20OR%20%271%27%3D%271")"
 check "SQL injection returns no data" "[]" "$(c -H "Authorization: Bearer $VIEWER" "$E/api/stations?city=%27%20OR%20%271%27%3D%271")"
 BIG=$(mktemp); { printf '{"name":"'; head -c 100000 /dev/zero | tr '\0' 'x'; printf '"}'; } > "$BIG"
-check "oversized request body (100 KB) stopped at the edge" 413 "$(code -X POST -H "Authorization: Bearer $OPERATOR" -H "$J" $E/api/stations --data-binary @"$BIG")"; rm -f "$BIG"
+check "oversized request body (100 KB) stopped at the edge" 413 "$(code -X POST -H "Authorization: Bearer $OPERATOR" -H "$J" "$E/api/stations" --data-binary @"$BIG")"; rm -f "$BIG"
 check "table dump via huge page size (capped at 100)" 100 "$(c -H "Authorization: Bearer $VIEWER" "$E/api/trips?size=1000000" | sed -n 's/.*"size":\([0-9]*\).*/\1/p')"
-check "lost update: PUT with a stale If-Match" 412 "$(code -X PUT -H "Authorization: Bearer $OPERATOR" -H "$J" -H 'If-Match: "999"' $E/api/stations/LVIV -d '{"code":"LVIV","name":"Lviv","city":"Lviv","platforms":8}')"
-check "legitimate change by an operator still works (audited below)" 201 "$(code -X POST -H "Authorization: Bearer $OPERATOR" -H "$J" $E/api/stations -d "{\"code\":\"SEC-$(date +%s)\",\"name\":\"Audit probe\",\"city\":\"Test\",\"platforms\":1}")"
-check "invalid input is a 400, not a 500" 400 "$(code -X POST -H "Authorization: Bearer $OPERATOR" -H "$J" $E/api/stations -d '{"code":"bad code!","name":"","city":"","platforms":-1}')"
+check "lost update: PUT with a stale If-Match" 412 "$(code -X PUT -H "Authorization: Bearer $OPERATOR" -H "$J" -H 'If-Match: "999"' "$E/api/stations/LVIV" -d '{"code":"LVIV","name":"Lviv","city":"Lviv","platforms":8}')"
+check "legitimate change by an operator still works (audited below)" 201 "$(code -X POST -H "Authorization: Bearer $OPERATOR" -H "$J" "$E/api/stations" -d "{\"code\":\"SEC-$(date +%s)\",\"name\":\"Audit probe\",\"city\":\"Test\",\"platforms\":1}")"
+check "invalid input is a 400, not a 500" 400 "$(code -X POST -H "Authorization: Bearer $OPERATOR" -H "$J" "$E/api/stations" -d '{"code":"bad code!","name":"","city":"","platforms":-1}')"
 
 echo "== 5. Floods (one process, 100 parallel streams; spawning a curl per request is far too slow)"
 flood_config() { for i in $(seq 1 600); do printf 'url = "%s/api/lines"\noutput = "/dev/null"\nwrite-out = "%%{http_code}\\n"\n' "$1"; done; }
@@ -125,20 +129,20 @@ check "edge: token-endpoint guessing (60 parallel) is rate-limited per IP" yes "
 sleep 2
 # (b) from inside the Docker network straight at the gateway (edge bypassed): the per-user limit in Redis holds,
 # and another user keeps being served meanwhile
-( sleep 0.5; for i in 1 2 3 4 5; do code -H "Authorization: Bearer $DISPATCHER" $E/api/lines; echo; sleep 0.2; done ) > other.tmp &
+( sleep 0.5; for i in 1 2 3 4 5; do code -H "Authorization: Bearer $DISPATCHER" "$E/api/lines"; echo; sleep 0.2; done ) > other.tmp &
 RESULTS=$(flood_config https://api-gateway:8443 | in_network curl -s --cacert config/certs/ca.crt --parallel --parallel-max 100 -H "Authorization: Bearer $VIEWER" -K -); wait
 check "gateway: flood by one user (600 parallel, edge bypassed) is throttled" yes "$([ "$(echo "$RESULTS" | grep -c 429)" -gt 0 ] && echo yes || echo no)"
 check "gateway: flood causes no 503s (no circuit opened by our own load)" 0 "$(echo "$RESULTS" | grep -c 503)"
 check "gateway: another user is served normally during the flood" 5 "$(grep -c 200 other.tmp)"; rm -f other.tmp
 # the counters expire within seconds, so look for the limiter's Lua script executions instead of keys
 check "per-user limits are shared state in Redis (limiter scripts executed there)" yes "$([ "$(docker exec railway-redis-1 sh -c 'redis-cli --tls --cacert /certs/ca.crt -h redis info commandstats' 2>/dev/null | sed -n 's/^cmdstat_evalsha:calls=\([0-9]*\).*/\1/p;s/^cmdstat_eval:calls=\([0-9]*\).*/\1/p' | head -1)" -gt 0 ] 2>/dev/null && echo yes || echo no)"
-check "circuit breakers still CLOSED after the floods" 0 "$(c -H "Authorization: Bearer $ADMIN" $E/actuator/circuitbreakers | grep -cE '"state":"(OPEN|HALF_OPEN)"')"
+check "circuit breakers still CLOSED after the floods" 0 "$(c -H "Authorization: Bearer $ADMIN" "$E/actuator/circuitbreakers" | grep -cE '"state":"(OPEN|HALF_OPEN)"')"
 
 echo "== 6. Transport security (TLS everywhere, plaintext refused)"
 check "edge certificate verified (https://localhost)" verified "$(tls_verified localhost:443)"
 check "plain HTTP is redirected to HTTPS" 301 "$(code http://localhost/api/stations)"
-check "HSTS header is sent" 1 "$(c -D - -o /dev/null $E/actuator/health | grep -ci '^strict-transport-security: max-age=63072000')"
-check "server version is not disclosed" 0 "$(c -D - -o /dev/null $E/actuator/health | grep -ci '^server: nginx/')"
+check "HSTS header is sent" 1 "$(c -D - -o /dev/null "$E/actuator/health" | grep -ci '^strict-transport-security: max-age=63072000')"
+check "server version is not disclosed" 0 "$(c -D - -o /dev/null "$E/actuator/health" | grep -ci '^server: nginx/')"
 check "Keycloak TLS verified" verified "$(tls_verified localhost:8443)"
 check "Postgres TLS verified" verified "$(tls_verified localhost:15432 postgres)"
 check "Postgres refuses unencrypted connections (even with the right password)" DENIED "$(docker exec -e PGPASSWORD="$STATION_DB_PASSWORD" railway-postgres-1 psql "host=localhost sslmode=disable user=station_svc dbname=station_db" -c 'select 1' >/dev/null 2>&1 && echo OK || echo DENIED)"
@@ -152,6 +156,7 @@ check "APM server TLS verified" verified "$(tls_verified localhost:8200)"
 check "gateway is not reachable from outside (only via the edge)" 000 "$(code --max-time 3 https://localhost:8080/api/stations)"
 
 echo "== 7. Infrastructure (attacker inside the Docker network / on this host)"
+# shellcheck disable=SC2016 # literal JSON: Eureka's port field is named "$"
 ROGUE='{"instance":{"instanceId":"rogue","hostName":"evil","app":"DISPATCH-SERVICE","ipAddr":"6.6.6.6","status":"UP","port":{"$":8083,"@enabled":"true"},"dataCenterInfo":{"@class":"com.netflix.appinfo.InstanceInfo$DefaultDataCenterInfo","name":"MyOwn"}}}'
 check "register a fake dispatch-service in Eureka (no credentials)" 401 "$(code -X POST -H "$J" -d "$ROGUE" http://localhost:8761/eureka/apps/DISPATCH-SERVICE)"
 check "read Elasticsearch without credentials" 401 "$(code https://localhost:9200/_cat/indices)"
@@ -176,7 +181,7 @@ echo "== 8. Audit trail"
 GW_LOG=$(docker logs railway-api-gateway-1 2>&1)
 check "gateway audits authentication failures" yes "$(echo "$GW_LOG" | grep -q 'AUDIT.*authentication-failed' && echo yes || echo no)"
 EDGE_IP=$(docker inspect railway-edge-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
-check "gateway audits access denials with the client's IP (not the edge proxy's)" yes "$(echo "$GW_LOG" | grep -E 'AUDIT.*access-denied' | tail -1 | grep -qE "from [0-9.]+$" && ! echo "$GW_LOG" | grep -E 'AUDIT.*access-denied' | grep -q "from $EDGE_IP\$" && echo yes || echo no)"
+check "gateway audits access denials with the client's IP (not the edge proxy's)" yes "$(echo "$GW_LOG" | grep -E 'AUDIT.*access-denied' | tail -1 | grep -qE "from [0-9.]+$" && ! echo "$GW_LOG" | grep -E 'AUDIT.*access-denied' | grep -q "from $EDGE_IP$" && echo yes || echo no)"
 check "gateway audits rate limiting" yes "$(echo "$GW_LOG" | grep -qE 'AUDIT.*(rate|concurrency)-limited' && echo yes || echo no)"
 check "services audit who changed what" yes "$(docker compose logs dispatch-service line-service station-service 2>&1 | grep -q 'AUDIT.*change user=' && echo yes || echo no)"
 

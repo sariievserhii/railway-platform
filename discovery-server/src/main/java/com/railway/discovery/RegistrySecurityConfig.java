@@ -10,13 +10,13 @@ import org.springframework.security.web.SecurityFilterChain;
 /**
  * Without this, anyone who can reach port 8761 could register a fake "dispatch-service" instance and the
  * gateway would route real traffic, including users' JWTs, to it. Now every registry call needs credentials
- * (clients put them in the URL: http://eureka:&lt;password&gt;@discovery-server:8761/eureka).
+ * (clients put them in the URL: {@code http://eureka:<password>@discovery-server:8761/eureka}).
  */
 @Configuration(proxyBeanMethods = false)
 public class RegistrySecurityConfig {
 
     @Bean
-    SecurityFilterChain registrySecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain registrySecurity(HttpSecurity http) {
         return http
                 // Eureka clients don't send CSRF tokens; the API is stateless basic auth
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/eureka/**"))

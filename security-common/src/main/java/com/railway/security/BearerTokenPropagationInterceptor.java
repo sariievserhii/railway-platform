@@ -1,5 +1,7 @@
 package com.railway.security;
 
+import org.jspecify.annotations.NullMarked;
+
 import java.io.IOException;
 
 import org.springframework.http.HttpHeaders;
@@ -15,6 +17,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
  * Forwards the caller's JWT on service-to-service calls (line-service -> station-service, ...),
  * so downstream services authorize the original user, not an anonymous request.
  */
+@NullMarked
 public class BearerTokenPropagationInterceptor implements ClientHttpRequestInterceptor {
 
     @Override

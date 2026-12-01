@@ -54,7 +54,7 @@ public class Train {
 
     /**
      * Optimistic lock. Scheduling additionally takes a pessimistic row lock (see TrainRepository#lockByNumber);
-     * @Version still protects every other write path (maintenance toggle, depart/arrive/cancel via Trip).
+     * {@code @Version} still protects every other write path (maintenance toggle, depart/arrive/cancel via Trip).
      */
     @Version
     private long version;

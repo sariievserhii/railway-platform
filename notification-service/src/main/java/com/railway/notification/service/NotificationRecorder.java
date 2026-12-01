@@ -4,6 +4,7 @@ import com.railway.common.event.LineStatusEvent;
 import com.railway.common.event.TripEvent;
 import com.railway.notification.domain.Notification;
 import com.railway.notification.domain.NotificationRepository;
+import java.util.UUID;
 
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
@@ -23,19 +24,30 @@ public class NotificationRecorder {
     private final NotificationRepository notifications;
     private final NotificationFactory factory;
 
-    /** @return true if stored, false if this event was already recorded */
-    public boolean record(TripEvent event) {
-        return !notifications.existsByEventId(event.eventId()) && store(factory.fromTrip(event));
+    /** Stores the notification unless this event was already recorded (Kafka redelivers at least once). */
+    public void record(TripEvent event) {
+        if (isNew(event.eventId())) {
+            store(factory.fromTrip(event));
+        }
     }
 
-    /** @return true if stored, false if this event was already recorded */
-    public boolean record(LineStatusEvent event) {
-        return !notifications.existsByEventId(event.eventId()) && store(factory.fromLine(event));
+    /** Stores the notification unless this event was already recorded (Kafka redelivers at least once). */
+    public void record(LineStatusEvent event) {
+        if (isNew(event.eventId())) {
+            store(factory.fromLine(event));
+        }
     }
 
-    private boolean store(Notification n) {
+    private boolean isNew(UUID eventId) {
+        boolean seen = notifications.existsByEventId(eventId);
+        if (seen) {
+            log.debug("event {} already recorded, ignoring redelivery", eventId);
+        }
+        return !seen;
+    }
+
+    private void store(Notification n) {
         notifications.save(n);
         log.info("{} {} {}", n.getSeverity(), n.getEventType(), n.getMessage());
-        return true;
     }
 }

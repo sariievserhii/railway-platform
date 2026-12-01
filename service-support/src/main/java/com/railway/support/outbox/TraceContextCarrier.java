@@ -37,7 +37,8 @@ public class TraceContextCarrier {
         if (tracer != null && propagator != null) {
             TraceContext current = tracer.currentTraceContext().context();
             if (current != null) {
-                propagator.inject(current, headers, Map::put);
+                // writes into our own map; the carrier argument the propagator passes back is declared @Nullable
+                propagator.inject(current, headers, (carrier, key, value) -> headers.put(key, value));
             }
         }
         return headers;

@@ -7,7 +7,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 [ -f .env ] || { echo "run scripts/init-env.sh first"; exit 1; }
-set -a; . ./.env; set +a
+# generated secrets, see scripts/init-env.sh
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
 D=certs
 [ "${1:-}" = "--force" ] && rm -rf "$D"
 mkdir -p "$D"

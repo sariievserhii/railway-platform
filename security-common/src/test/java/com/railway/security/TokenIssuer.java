@@ -1,18 +1,13 @@
 package com.railway.security;
 
-import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
-import java.security.spec.PKCS8EncodedKeySpec;
-import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import com.nimbusds.jose.JOSEException;
@@ -85,19 +80,11 @@ public class TokenIssuer {
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 
-    public Duration ttl() {
-        return ttl;
-    }
     public RSAPublicKey publicKey() {
         try {
             return rsaKey.toRSAPublicKey();
         } catch (JOSEException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    /** Public part only: never contains the private exponent. */
-    public Map<String, Object> publicJwkSet() {
-        return new JWKSet(rsaKey.toPublicJWK()).toJSONObject();
     }
 }

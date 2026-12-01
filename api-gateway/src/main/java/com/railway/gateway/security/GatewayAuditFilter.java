@@ -1,5 +1,7 @@
 package com.railway.gateway.security;
 
+import org.jspecify.annotations.NullMarked;
+
 import java.net.InetSocketAddress;
 
 import org.slf4j.Logger;
@@ -7,7 +9,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
@@ -28,6 +32,7 @@ import reactor.core.publisher.Mono;
  * gateway port is not published.
  */
 @Component
+@NullMarked
 public class GatewayAuditFilter implements WebFilter, Ordered {
 
     static final String PRINCIPAL_ATTRIBUTE = GatewayAuditFilter.class.getName() + ".principal";
@@ -92,8 +97,8 @@ public class GatewayAuditFilter implements WebFilter, Ordered {
         @Override
         public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
             return ReactiveSecurityContextHolder.getContext()
-                    .mapNotNull(context -> context.getAuthentication())
-                    .filter(auth -> auth.isAuthenticated())
+                    .mapNotNull(SecurityContext::getAuthentication)
+                    .filter(Authentication::isAuthenticated)
                     .doOnNext(auth -> exchange.getAttributes().put(PRINCIPAL_ATTRIBUTE, auth.getName()))
                     .then(chain.filter(exchange));
         }

@@ -2,6 +2,7 @@ package com.railway.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -17,6 +18,7 @@ import org.springframework.test.context.bean.override.convention.TestBean;
 
 import com.railway.test.containers.KafkaContainers;
 import com.railway.test.containers.PostgresContainers;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -51,7 +53,9 @@ class NotificationFlowIT {
         kafkaTemplate.send(Topics.TRIP_EVENTS, "4242", json).get(); // at-least-once delivery: same event again
 
         waitUntil(() -> repository.existsByEventId(delayed.eventId()));
-        Thread.sleep(1500); // give the duplicate time to be (not) stored
+        // the duplicate must never be stored: exactly one notification, and it stays one for 1.5 s
+        Awaitility.await().during(Duration.ofMillis(1500)).atMost(Duration.ofSeconds(5)).until(() ->
+                repository.findByCategoryAndReferenceOrderByOccurredAt(Notification.Category.TRIP, "4242").size() == 1);
 
         List<Notification> stored = repository.findByCategoryAndReferenceOrderByOccurredAt(Notification.Category.TRIP, "4242");
         assertThat(stored).hasSize(1);
@@ -68,13 +72,8 @@ class NotificationFlowIT {
         assertThat(mvc.get().uri("/api/notifications")).hasStatus(401);
     }
 
-    private static void waitUntil(BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 30_000;
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("condition not met within 30s");
-            }
-            Thread.sleep(200);
-        }
+    private static void waitUntil(BooleanSupplier condition) {
+        Awaitility.await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(200))
+                .until(condition::getAsBoolean);
     }
 }

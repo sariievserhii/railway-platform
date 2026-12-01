@@ -1,7 +1,8 @@
-EUREKA_URL: http://localhost:1/eureka
 eureka:
   client:
     enabled: false
+    service-url:
+      defaultZone: http://localhost:1/eureka   # never contacted: the client is disabled
 railway:
   security:
     jwk-set-uri: http://localhost:1/unused   # replaced by TestJwt#reactiveDecoder via @TestBean
