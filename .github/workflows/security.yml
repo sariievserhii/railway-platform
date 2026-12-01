@@ -1,0 +1,54 @@
+# Known-vulnerability scan of our service images (OS packages and the libraries inside the jars) and a secret scan
+# of the repository, with Trivy (scripts/scan-vulnerabilities.sh). Fails on fixable HIGH/CRITICAL findings.
+# Runs weekly too: new CVEs are published for code that has not changed.
+# Actions are pinned to commit SHAs (the version is in the comment); Dependabot keeps them up to date.
+name: Security scan
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'   # Mondays 04:17 UTC (scheduled runs use the default branch)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trivy:
+    name: Trivy (service images + repository secrets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build service jars
+        run: ./mvnw -B -ntp package -DskipTests
+
+      - name: Build service images
+        run: |
+          # throwaway secrets, only so that compose can resolve the required ${VAR:?} values
+          sh scripts/init-env.sh
+          docker compose build discovery-server api-gateway station-service line-service dispatch-service notification-service
+
+      - name: Scan images and repository
+        run: sh scripts/scan-vulnerabilities.sh ours
+
+      - name: Upload scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-reports
+          path: reports/trivy/
+          retention-days: 14

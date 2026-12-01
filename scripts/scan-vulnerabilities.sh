@@ -20,7 +20,8 @@ trivy() { # vulnerability DB cached in a named volume: downloaded once, then ref
     -v "$HOST_DIR:/src:ro" "$TRIVY_IMAGE" "$@"
 }
 
-OURS=$(docker compose config --images | grep '^railway-' | sort -u)
+# our services, built from this repo's Java modules (the patched infrastructure images carry a version tag)
+OURS=$(docker compose config --images | grep -E '^railway-[a-z-]+$' | sort -u)
 if [ "$1" = "ours" ]; then IMAGES=$OURS
 elif [ $# -gt 0 ]; then IMAGES="$*"                  # specific images: sh scripts/scan-vulnerabilities.sh nginx:1.30.8
 else IMAGES=$(docker compose --profile ui --profile tools config --images | sort -u); fi

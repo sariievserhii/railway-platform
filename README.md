@@ -65,6 +65,11 @@ sh scripts/security-check.sh      # replays 76 attacks against the running stack
 sh scripts/scan-vulnerabilities.sh  # Trivy: known CVEs in every image and in our jars, secrets in the repo
 ```
 
+GitHub Actions (`.github/workflows`): **CI** builds and runs all tests (including Testcontainers) and lints the
+scripts, compose file and workflows on every pull request and push to `master`. **Security scan** runs Trivy on the
+service images and the repository on pull requests, pushes and every Monday. Actions are pinned to commit SHAs and
+updated by Dependabot.
+
 Trust `certs/ca.crt` in your browser/OS (or pass `--cacert certs/ca.crt` to curl) to use the HTTPS URLs without warnings.
 Keycloak and Postgres need fresh volumes when switching from an older version of this stack: `docker compose down -v`.
 
