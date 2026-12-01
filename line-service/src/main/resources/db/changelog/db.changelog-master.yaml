@@ -8,6 +8,9 @@ databaseChangeLog:
   - include:
       file: changes/003-seed-lines-balkans-greece.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/004-seed-lines-bosnia.sql
+      relativeToChangelogFile: true
   # transactional outbox table, shared definition from service-support
   - include:
       file: db/railway/outbox/001-create-outbox-events.sql

@@ -149,15 +149,15 @@ Each service owns its database and schema (`src/main/resources/db/changelog`, SQ
 context `test` and start empty. Highlights: unique constraints, check constraints on enums, indexes for every query path,
 `version` columns for optimistic locking, and a **partial unique index** `ux_trips_one_active_per_train`.
 
-Demo network (46 stations, 11 lines; distances and coordinates are realistic approximations):
+Demo network (52 stations, 13 lines; distances and coordinates are realistic approximations):
 
 | Region | Lines |
 |---|---|
 | Ukraine | L1 Kyiv – Lviv, L2 Kyiv – Odesa, L3 Kyiv – Kharkiv |
-| Former Yugoslavia | L4 Ljubljana – Zagreb – Belgrade, L5 Zagreb – Split (Lika railway, diesel), L6 Belgrade – Niš – Skopje, L7 Belgrade – Bar, L8 Sarajevo – Mostar – Ploče |
+| Former Yugoslavia | L4 Ljubljana – Zagreb – Belgrade, L5 Zagreb – Split (Lika railway, diesel), L6 Belgrade – Niš – Skopje, L7 Belgrade – Bar, L8 Sarajevo – Mostar – Ploče, L12 Sarajevo – Doboj – Banja Luka – Novi Grad, L13 Doboj – Tuzla – Zvornik – Ruma (diesel, into Serbia) |
 | Greece | L9 Skopje – Thessaloniki (cross-border), L10 Thessaloniki – Athens, L11 Thessaloniki – Alexandroupoli (diesel) |
 
-Junctions shared by several lines: Kyiv, Zagreb, Belgrade, Skopje, Thessaloniki. New demo data goes into a new
+Junctions shared by several lines: Kyiv, Zagreb, Belgrade, Sarajevo, Doboj, Skopje, Thessaloniki. New demo data goes into a new
 changeset (`003-…`): changesets that have already run are never edited, because Liquibase verifies their checksums.
 
 ## N+1 queries
