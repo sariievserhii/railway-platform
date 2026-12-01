@@ -93,6 +93,32 @@ spring:
                     name: notification-service
                     fallbackUri: forward:/fallback/notification-service
 
+            # OpenAPI descriptions of the services, for the Swagger UI below (public: endpoints and shapes, no data)
+            - id: station-service-api-docs
+              uri: lb://station-service
+              predicates:
+                - Path=/v3/api-docs/station-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: line-service-api-docs
+              uri: lb://line-service
+              predicates:
+                - Path=/v3/api-docs/line-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: dispatch-service-api-docs
+              uri: lb://dispatch-service
+              predicates:
+                - Path=/v3/api-docs/dispatch-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: notification-service-api-docs
+              uri: lb://notification-service
+              predicates:
+                - Path=/v3/api-docs/notification-service
+              filters:
+                - SetPath=/v3/api-docs
+
 eureka:
   client:
     service-url:
@@ -144,3 +170,26 @@ management:
     redis:
       enabled: false   # the limiter fails open: Redis being down doesn't make the gateway unhealthy
 # tracing / OTLP export defaults: observability-common META-INF/railway/defaults/observability.yml
+
+# Swagger UI for all services: https://localhost/swagger-ui.html ("Authorize" signs in through Keycloak).
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - name: dispatch-service
+        url: /v3/api-docs/dispatch-service
+      - name: line-service
+        url: /v3/api-docs/line-service
+      - name: station-service
+        url: /v3/api-docs/station-service
+      - name: notification-service
+        url: /v3/api-docs/notification-service
+    urls-primary-name: dispatch-service
+    # the web console's public Keycloak client: authorization code + PKCE, MFA on Keycloak's page
+    oauth:
+      client-id: railway-web
+      use-pkce-with-authorization-code-grant: true
+      scopes: openid
+    oauth2-redirect-url: ${PUBLIC_URL:https://localhost}/webjars/swagger-ui/oauth2-redirect.html
+    try-it-out-enabled: true
+    display-request-duration: true

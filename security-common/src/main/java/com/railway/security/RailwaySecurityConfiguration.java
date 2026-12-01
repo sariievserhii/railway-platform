@@ -52,6 +52,8 @@ public class RailwaySecurityConfiguration {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
+                    // the OpenAPI description (endpoints and shapes, no data) is public: Swagger UI loads it before login
+                    auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**").permitAll();
                     auth.requestMatchers("/actuator/health", "/actuator/health/liveness",
                             "/actuator/health/readiness", "/error").permitAll();
                     rules.configure(auth);

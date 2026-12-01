@@ -61,7 +61,7 @@ sh scripts/init-certs.sh          # once: private CA + TLS certificates -> certs
 ./mvnw clean verify               # unit + Testcontainers integration tests (needs Docker)
 docker compose up -d --build      # everything incl. edge, Keycloak, Postgres, Kafka, Redis, Elasticsearch, APM
 sh load-test/wait-ready.sh        # waits until all routes answer through the edge
-sh scripts/security-check.sh      # replays 82 attacks against the running stack
+sh scripts/security-check.sh      # replays 87 attacks against the running stack
 sh scripts/scan-vulnerabilities.sh  # Trivy: known CVEs in every image and in our jars, secrets in the repo
 ```
 
@@ -76,6 +76,7 @@ Keycloak and Postgres need fresh volumes when switching from an older version of
 | URL | What |
 |---|---|
 | https://localhost | **web console** (sign in with a human user from `.env`, TOTP set up at first login); the API at `/api`, Keycloak at `/auth` |
+| https://localhost/swagger-ui.html | **Swagger UI**: every service's API, "Authorize" signs in through Keycloak |
 | https://localhost:8443/auth/admin | Keycloak admin console, this machine only (`kcadmin` / `KEYCLOAK_ADMIN_PASSWORD`) |
 | http://localhost:8761 | Eureka dashboard (`eureka` / `EUREKA_PASSWORD`) |
 | https://localhost:5601/app/apm/services | **Kibana → APM** (`docker compose --profile ui up -d kibana`; `elastic` / `ELASTIC_PASSWORD`) |
@@ -176,6 +177,22 @@ npm run typecheck && npm test && npm run build   # what CI and the edge image bu
 The edge image runs the type check and tests during `docker compose build`, so a broken console is never deployed.
 `npm run dev` starts Vite's dev server, but Keycloak only accepts `https://localhost/` as a redirect address: develop
 against the built console, or add `http://localhost:5173/*` to the `railway-web` client in Keycloak's admin console.
+
+## API documentation: Swagger UI
+
+**https://localhost/swagger-ui.html** shows the OpenAPI description of every service (pick one under "Select a
+definition"). **Authorize** signs in through Keycloak (the console's client, authorization code + PKCE, MFA on
+Keycloak's page); **Try it out** then calls the real API through the edge and the gateway with your token and roles.
+
+* Each service generates its description from its controllers (`springdoc-openapi`, shared configuration in
+  `service-support`: title, Keycloak login, server `/`). The gateway routes `/v3/api-docs/<service>` to it and
+  serves the Swagger UI.
+* The descriptions are public: they list endpoints and shapes, no data. Every call still needs a token. To hide them
+  in production, set `springdoc.api-docs.enabled=false` in the services and drop the Swagger routes.
+* The Swagger pages get their own CSP: inline *styles* (Swagger UI needs them), but scripts still from this origin only.
+
+The edge reads `docker/nginx/*.conf` from bind mounts: after changing only those files, apply them with
+`docker compose exec edge nginx -s reload` (an unchanged image doesn't recreate the container).
 
 ## Database: Liquibase
 

@@ -119,6 +119,18 @@ class GatewaySecurityIT {
     }
 
     @Test
+    void swaggerUiIsPublicAndListsEveryServiceWithKeycloakLogin() {
+        web.get().uri("/swagger-ui.html").exchange().expectStatus().is3xxRedirection();
+        web.get().uri("/v3/api-docs/swagger-config").exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.urls[*].name").value(names -> assertThat(names.toString())
+                        .contains("dispatch-service", "line-service", "station-service", "notification-service"))
+                .jsonPath("$.oauth2RedirectUrl").isEqualTo("https://localhost/webjars/swagger-ui/oauth2-redirect.html");
+        web.get().uri("/webjars/swagger-ui/index.html").exchange().expectStatus().isOk();
+    }
+
+    @Test
     void healthDetailsAreHiddenFromAnonymousCallers() {
         web.get().uri("/actuator/health").exchange()
                 .expectStatus().isOk()

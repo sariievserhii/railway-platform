@@ -147,6 +147,15 @@ check "console cannot be framed (clickjacking)" yes "$(echo "$CONSOLE_HEADERS" |
 check "API keeps its stricter policy next to the console" yes "$(c -D - -o /dev/null "$E/api/stations" | grep -qi "^content-security-policy: default-src 'none'" && echo yes || echo no)"
 check "login result cannot be sent to a foreign site (redirect_uri)" 400 "$(code "$E/auth/realms/railway/protocol/openid-connect/auth?client_id=railway-web&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fattacker.example%2F&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")"
 
+echo "== 5c. Swagger UI"
+SWAGGER_HEADERS=$(c -D - -o /dev/null "$E/webjars/swagger-ui/index.html")
+check "Swagger UI scripts from this origin only (inline styles only)" yes "$(echo "$SWAGGER_HEADERS" | grep -i '^content-security-policy:' | grep "script-src 'self';" | grep -qv "script-src 'self' 'unsafe" && echo yes || echo no)"
+check "Swagger UI cannot be framed" yes "$(echo "$SWAGGER_HEADERS" | grep -qi "frame-ancestors 'none'" && echo yes || echo no)"
+check "API descriptions are readable without a token (endpoints, no data)" 200 "$(code "$E/v3/api-docs/dispatch-service")"
+check "'Try it out' without a token is rejected like any call" 401 "$(code "$E/api/trips")"
+leaks=0; for p in "/v3/api-docs/dispatch-service/../../api/trips" "/v3/api-docs/dispatch-service/..%2F..%2Fapi%2Ftrips" "/v3/api-docs/dispatch-service%2F..%2F..%2Fapi%2Ftrips"; do c --path-as-is "$E$p" | grep -q "trainNumber" && leaks=$((leaks+1)); done
+check "path tricks via the Swagger routes return no API data" 0 "$leaks"
+
 echo "== 6. Transport security (TLS everywhere, plaintext refused)"
 check "edge certificate verified (https://localhost)" verified "$(tls_verified localhost:443)"
 check "plain HTTP is redirected to HTTPS" 301 "$(code http://localhost/api/stations)"

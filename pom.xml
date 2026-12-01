@@ -37,6 +37,8 @@
         <!-- must match the OpenTelemetry SDK managed by Spring Boot (1.68.0) -->
         <opentelemetry-logback-appender.version>2.34.0-alpha</opentelemetry-logback-appender.version>
         <archunit.version>1.5.1</archunit.version>
+        <!-- OpenAPI descriptions (services) and Swagger UI (gateway); 3.x is the line for Spring Boot 4 -->
+        <springdoc.version>3.2.1</springdoc.version>
         <!-- security overrides of transitive versions (found by scripts/scan-vulnerabilities.sh and IntelliJ's
              vulnerable-library inspection); remove each once Spring Boot / Spring Cloud ship a fixed version -->
         <!-- versions Spring Boot manages: overriding its property is the supported way -->
@@ -54,6 +56,16 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webflux-ui</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
             <dependency>
                 <groupId>at.yawk.lz4</groupId>
                 <artifactId>lz4-java</artifactId>

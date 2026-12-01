@@ -75,6 +75,20 @@ class StationApiIT {
         assertThat(context.getBeansOfType(com.railway.support.jpa.OpenInViewGuard.class)).hasSize(1);
     }
 
+    /** Swagger UI loads the description before anyone signs in; it holds endpoints and shapes, no data. */
+    @Test
+    void openApiDescriptionIsPublicAndDeclaresTheKeycloakLogin() throws Exception {
+        MvcTestResult docs = mvc.get().uri("/v3/api-docs").exchange();
+        assertThat(docs).hasStatusOk();
+        String json = docs.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(json)
+                .contains("\"title\":\"station-service\"")
+                .contains("\"/api/stations\"", "\"/api/stations/{code}\"")
+                .contains("\"keycloak\"", "\"authorizationCode\"")
+                .contains("https://keycloak.test/auth/realms/railway/protocol/openid-connect/auth")
+                .contains("\"servers\":[{\"url\":\"/\"");
+    }
+
     @Test
     void requestsWithoutTokenAreRejected() {
         assertThat(mvc.get().uri("/api/stations")).hasStatus(HttpStatus.UNAUTHORIZED);

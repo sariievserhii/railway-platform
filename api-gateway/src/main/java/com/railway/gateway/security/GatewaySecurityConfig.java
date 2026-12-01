@@ -41,6 +41,9 @@ public class GatewaySecurityConfig {
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
                 .authorizeExchange(ex -> ex
                         .pathMatchers("/actuator/health").permitAll()
+                        // Swagger UI and the services' OpenAPI descriptions (no data; calls still need a token)
+                        .pathMatchers("/swagger-ui.html", "/swagger-ui/**", "/webjars/swagger-ui/**",
+                                "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         // only reachable via the circuit breaker's internal forward, never directly
                         .pathMatchers("/fallback/**").denyAll()
                         .pathMatchers("/actuator/**").hasRole(Roles.ADMIN)
