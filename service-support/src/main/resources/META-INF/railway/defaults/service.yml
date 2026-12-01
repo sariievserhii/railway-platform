@@ -27,6 +27,7 @@ spring:
       resilience4j:
         # run protected calls on the caller's thread: keeps the security context (JWT propagation) and the
         # tracing context; timeouts come from the HTTP client instead of a TimeLimiter thread
+        # (railway.http-client.connect-timeout / read-timeout, see LoadBalancedRestClientConfiguration)
         disable-thread-pool: true
       bulkhead:
         resilience4j:
