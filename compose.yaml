@@ -70,7 +70,8 @@ x-kafka-secrets: &kafka-secrets
 services:
   # ------------------------------------------------------------------ edge (the only public entry point)
   edge:
-    image: nginx:1.30.8-alpine
+    build: docker/images/nginx          # official nginx + Alpine security updates
+    image: railway-nginx:1.30.8-patched
     ports:
       - "443:443"
       - "80:80"     # redirects to https
@@ -142,7 +143,8 @@ services:
 
   # ------------------------------------------------------------------ infrastructure
   postgres:
-    image: postgres:17.12-alpine
+    build: docker/images/postgres       # official postgres + security updates, gosu -> su-exec
+    image: railway-postgres:17.12-patched
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -192,7 +194,8 @@ services:
       retries: 10
 
   kafka:
-    image: apache/kafka:4.1.2
+    build: docker/images/kafka          # official kafka + security updates, fixed lz4/snappy
+    image: railway-kafka:4.1.2-patched
     ports:
       - "127.0.0.1:9094:9094"   # for services started from the IDE (SASL over TLS required)
     environment:
@@ -240,7 +243,8 @@ services:
       retries: 15
 
   kafka-init:
-    image: apache/kafka:4.1.2
+    build: docker/images/kafka          # official kafka + security updates, fixed lz4/snappy
+    image: railway-kafka:4.1.2-patched
     entrypoint: ["sh", "/opt/railway/init-kafka.sh"]
     environment:
       RAILWAY_KAFKA_ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?}

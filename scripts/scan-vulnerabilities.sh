@@ -12,13 +12,17 @@ TRIVY_IMAGE=aquasec/trivy:0.76.2
 OUT=reports/trivy; mkdir -p "$OUT"
 HOST_DIR=$(pwd -W 2>/dev/null || pwd)
 
+# Docker's socket: the standard path (Linux, Docker Desktop on macOS/Windows) or a rootless/custom DOCKER_HOST
+case "${DOCKER_HOST:-}" in unix://*) SOCK=${DOCKER_HOST#unix://} ;; *) SOCK=/var/run/docker.sock ;; esac
+
 trivy() { # vulnerability DB cached in a named volume: downloaded once, then refreshed daily
-  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v railway-trivy-cache:/root/.cache/ \
+  docker run --rm -v "$SOCK:/var/run/docker.sock" -v railway-trivy-cache:/root/.cache/ \
     -v "$HOST_DIR:/src:ro" "$TRIVY_IMAGE" "$@"
 }
 
 OURS=$(docker compose config --images | grep '^railway-' | sort -u)
 if [ "$1" = "ours" ]; then IMAGES=$OURS
+elif [ $# -gt 0 ]; then IMAGES="$*"                  # specific images: sh scripts/scan-vulnerabilities.sh nginx:1.30.8
 else IMAGES=$(docker compose --profile ui --profile tools config --images | sort -u); fi
 
 FOUND=0
