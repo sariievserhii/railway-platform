@@ -1,0 +1,18 @@
+# Only what is specific to this service. Shared defaults (JPA, Eureka, security, observability):
+# service-support META-INF/railway/defaults/service.yml and observability-common .../observability.yml
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: station-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/station_db${DB_URL_PARAMS:}   # in Docker: ?sslmode=verify-full&sslrootcert=... (TLS)
+  liquibase:
+    contexts: ${LIQUIBASE_CONTEXTS:demo}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

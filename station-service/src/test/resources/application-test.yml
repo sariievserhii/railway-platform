@@ -1,0 +1,25 @@
+DB_USER: unused   # Testcontainers' @ServiceConnection supplies the real datasource
+DB_PASSWORD: unused
+EUREKA_URL: http://localhost:1/eureka
+railway:
+  security:
+    jwk-set-uri: http://localhost:1/unused   # replaced by TestJwt#decoder via @TestBean
+    issuer: https://keycloak.test/auth/realms/railway
+eureka:
+  client:
+    enabled: false
+spring:
+  liquibase:
+    contexts: test   # schema only, no demo seed data
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    export:
+      enabled: false
+  logging:
+    export:
+      otlp:
+        enabled: false

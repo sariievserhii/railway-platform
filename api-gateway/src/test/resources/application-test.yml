@@ -1,0 +1,20 @@
+EUREKA_URL: http://localhost:1/eureka
+eureka:
+  client:
+    enabled: false
+railway:
+  security:
+    jwk-set-uri: http://localhost:1/unused   # replaced by TestJwt#reactiveDecoder via @TestBean
+    issuer: https://keycloak.test/auth/realms/railway
+management:
+  tracing:
+    export:
+      enabled: false
+  logging:
+    export:
+      otlp:
+        enabled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false

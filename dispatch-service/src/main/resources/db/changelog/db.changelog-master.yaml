@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - include:
+      file: changes/001-create-trains-and-trips.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/002-seed-trains.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/003-create-line-states.sql
+      relativeToChangelogFile: true
+  # transactional outbox table, shared definition from service-support
+  - include:
+      file: db/railway/outbox/001-create-outbox-events.sql

@@ -1,0 +1,20 @@
+# Only what is specific to this service. Shared defaults (JPA, Eureka, security, observability):
+# service-support META-INF/railway/defaults/service.yml and observability-common .../observability.yml
+server:
+  port: ${SERVER_PORT:8084}
+
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/notification_db${DB_URL_PARAMS:}   # in Docker: ?sslmode=verify-full&sslrootcert=... (TLS)
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    consumer:
+      auto-offset-reset: earliest
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

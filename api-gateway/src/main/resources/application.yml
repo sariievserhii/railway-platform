@@ -1,0 +1,146 @@
+server:
+  port: ${SERVER_PORT:8080}
+  # HTTPS in Docker (SERVER_SSL_ENABLED=true + certificate env vars, see compose.yaml); plain HTTP in tests
+  ssl:
+    enabled: ${SERVER_SSL_ENABLED:false}
+    enabled-protocols: TLSv1.3,TLSv1.2
+  # X-Forwarded-For is set (overwritten) by nginx, the only thing that can reach the gateway; it is passed on
+  # to the services untouched (the gateway appends nginx's address), see GatewayAuditFilter
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
+      timeout: 500ms   # the rate limiter fails open: a slow Redis must not slow down every request
+  cloud:
+    circuitbreaker:
+      bulkhead:
+        resilience4j:
+          # Spring Cloud otherwise adds a hidden, shared 25-call bulkhead per route whose rejections count as
+          # failures: one user's burst could open the circuit and black out a route for everyone (found by
+          # scripts/security-check.sh). Concurrency is limited fairly, per user, in ApiRateLimitFilter instead.
+          enabled: false
+    loadbalancer:
+      cache:
+        ttl: 5s   # default 35s keeps routing to instances that were just stopped/recreated
+    gateway:
+      server:
+        webflux:
+          default-filters:
+            - AddResponseHeader=X-Railway-Gateway, api-gateway
+            # reject oversized bodies before they reach a service (413); real payloads here are < 2 KB
+            - name: RequestSize
+              args:
+                maxSize: 64KB
+            # Idempotent reads that hit an instance which is starting/stopping (connection refused, 502/503/504)
+            # are retried; with lb:// each retry re-resolves and may land on another instance.
+            # Writes (POST/PUT/PATCH) are never retried here: they are not idempotent.
+            - name: Retry
+              args:
+                retries: 2
+                methods: GET
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE,GATEWAY_TIMEOUT
+                exceptions: java.io.IOException,java.util.concurrent.TimeoutException
+                backoff:
+                  firstBackoff: 50ms
+                  maxBackoff: 500ms
+                  factor: 2
+                  basedOnPreviousValue: false
+          routes:
+            - id: station-service
+              uri: lb://station-service
+              predicates:
+                - Path=/api/stations/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: station-service
+                    fallbackUri: forward:/fallback/station-service
+
+            - id: line-service
+              uri: lb://line-service
+              predicates:
+                - Path=/api/lines/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: line-service
+                    fallbackUri: forward:/fallback/line-service
+
+            - id: dispatch-service
+              uri: lb://dispatch-service
+              predicates:
+                - Path=/api/trains/**,/api/trips/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: dispatch-service
+                    fallbackUri: forward:/fallback/dispatch-service
+
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/notifications/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: notification-service
+                    fallbackUri: forward:/fallback/notification-service
+
+eureka:
+  client:
+    service-url:
+      # contains the registry credentials: http://eureka:<password>@host:8761/eureka
+      defaultZone: ${EUREKA_URL}
+    registry-fetch-interval-seconds: 5
+  instance:
+    prefer-ip-address: true
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s
+
+railway:
+  security:
+    # tokens are issued by Keycloak (realm "railway"); the gateway only verifies them
+    jwk-set-uri: ${JWKS_URI:https://localhost:8443/auth/realms/railway/protocol/openid-connect/certs}
+    issuer: ${JWT_ISSUER:https://localhost/auth/realms/railway}
+  gateway:
+    rate-limit:
+      requests-per-second: 200     # per authenticated user
+      max-concurrent-requests: 50  # per authenticated user: one account can't occupy all downstream capacity
+      in-flight-ttl: 60s           # leaked slots (gateway crash mid-request) expire after this much user idle time
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway,circuitbreakers,circuitbreakerevents
+  endpoint:
+    health:
+      show-details: when-authorized   # anonymous callers only see UP/DOWN
+      roles: ADMIN
+  health:
+    circuitbreakers:
+      enabled: true
+    redis:
+      enabled: false   # the limiter fails open: Redis being down doesn't make the gateway unhealthy
+# tracing / OTLP export defaults: observability-common META-INF/railway/defaults/observability.yml
