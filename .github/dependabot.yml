@@ -1,0 +1,55 @@
+# Dependabot: opens pull requests that bump dependencies; CI then runs the tests and the Trivy scan on them.
+# Complements scripts/scan-vulnerabilities.sh (Trivy finds what is vulnerable in the built images; Dependabot
+# proposes the fix). Security updates are additionally raised on their own as soon as an advisory appears
+# (enable "Dependabot security updates" in the repository settings).
+version: 2
+
+updates:
+  # Maven: root pom + all modules (versions are managed centrally in the root pom)
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      # Spring Boot / Cloud move together; one PR per release train instead of dozens
+      spring:
+        patterns: ["org.springframework*", "io.micrometer*", "io.opentelemetry*"]
+      test-libraries:
+        patterns: ["org.testcontainers*", "com.tngtech.archunit*", "org.junit*", "org.assertj*"]
+    ignore:
+      # major upgrades of the platform are deliberate migrations, not routine bumps
+      - dependency-name: "org.springframework.boot:*"
+        update-types: ["version-update:semver-major"]
+
+  # base images of our services and of the patched infrastructure images
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /docker/images/kafka
+      - /docker/images/postgres
+      - /docker/images/nginx
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  # every other image used by compose.yaml (Keycloak, Elastic, Redis, kafka-ui, ...)
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      infrastructure-images:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # CI workflows (none yet; ready for when .github/workflows is added)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
