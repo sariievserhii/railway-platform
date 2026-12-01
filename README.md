@@ -1,0 +1,233 @@
+# Railway Platform: Spring Boot microservices
+
+A railway-management system: stations, lines, a dispatcher console for trains and trips, and event-driven notifications.
+
+**Stack:** Java 25 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Eureka, LoadBalancer, Resilience4j) ·
+Spring Security (OAuth2 resource server) · Keycloak 26 · nginx · Redis · PostgreSQL 17 + Liquibase ·
+Apache Kafka 4.1 (KRaft) · OpenTelemetry → Elastic APM → Elasticsearch 8.19 + Kibana · Testcontainers · k6 · Trivy ·
+Docker Compose
+
+## Architecture
+
+```
+ browser / client
+   │ https://localhost (TLS 1.2/1.3, HSTS)            only public port: 443 (80 redirects)
+   ▼
+ ┌──────────────────────────────┐  per-IP rate + connection limits, timeouts, 64 KB body cap,
+ │ edge (nginx)                 │  Keycloak admin paths blocked
+ └──────┬──────────────┬────────┘
+   /auth/│TLS           │TLS  everything else
+        ▼              ▼
+ ┌────────────┐   ┌──────────────────────────────┐
+ │ keycloak   │   │ api-gateway :8443            │  verifies Keycloak JWTs (JWKS, issuer, audience),
+ │ login, MFA,│   │ (Spring Cloud Gateway)       │  per-user limits in Redis (TLS), audit log,
+ │ tokens     │   └──────────────┬───────────────┘  lb://<service>, retry (GET), circuit breaker + /fallback
+ └────────────┘                  │
+                                        │ service discovery           ┌────────────────────────┐
+                                        ├────────────────────────────▶│ discovery-server :8761 │ Eureka
+        ┌──────────────────┬────────────┴─────────┬─────────────────┐ └────────────────────────┘
+        ▼                  ▼                      ▼                 ▼
+ station-service x2   line-service          dispatch-service    notification-service
+   (station_db)        (line_db)              (dispatch_db)       (notification_db)
+        ▲                  │ ▲                    │  ▲                ▲
+        └─── RestClient ───┘ └──── RestClient ────┘  │                │
+     (@LoadBalanced + CircuitBreaker + JWT propagation + tracing)     │
+                           └──▶ Kafka railway.line-events ──────────▶ ┤ (dispatch auto-cancels trips)
+                                Kafka railway.trip-events ◀───────────┘
+
+ every service ──OTLP (traces, logs, metrics)──▶ apm-server :8200 ──▶ elasticsearch :9200 ◀── kibana :5601
+
+ TLS on every hop to infrastructure (Keycloak, Postgres, Kafka, Redis, Elasticsearch, APM, Kibana);
+ gateway → service and service → service HTTP stays inside the private Docker network (still carries the JWT).
+```
+
+| Module | Responsibility |
+|---|---|
+| `common` | Shared Kafka event contracts (`TripEvent`, `LineStatusEvent`, `Topics`) |
+| `security-common` | Keycloak JWT validation (`JwtSupport`: signature, issuer, audience), role mapping, resource-server filter chain, security audit filter, bearer-token propagation |
+| `observability-common` | OpenTelemetry Logback appender wiring + shared `logback-spring.xml` (logs exported via OTLP with trace ids) |
+| `discovery-server` | Eureka registry |
+| `api-gateway` | JWT check, per-user rate/concurrency limits (Redis), audit log, `lb://` routing, GET retry, per-route circuit breaker with logged fallback |
+| `station-service` | Stations; 2 replicas (`X-Served-By` shows load balancing); ETag / If-Match optimistic concurrency |
+| `line-service` | Lines + ordered stops + status; validates stops against station-service; publishes `LineStatusEvent` |
+| `dispatch-service` | Trains & trips (schedule → depart → position/delay → arrive / cancel); pessimistic + optimistic locking; publishes `TripEvent`; cancels scheduled trips when a line closes |
+| `notification-service` | Consumes both topics, idempotent notification log (`INFO/WARNING/CRITICAL`) |
+
+## Run
+
+```bash
+sh scripts/init-env.sh            # once: random secrets -> .env (git-ignored; only adds missing ones)
+sh scripts/init-certs.sh          # once: private CA + TLS certificates -> certs/ (git-ignored)
+./mvnw clean verify               # unit + Testcontainers integration tests (needs Docker)
+docker compose up -d --build      # everything incl. edge, Keycloak, Postgres, Kafka, Redis, Elasticsearch, APM
+sh load-test/wait-ready.sh        # waits until all routes answer through the edge
+sh scripts/security-check.sh      # replays 76 attacks against the running stack
+sh scripts/scan-vulnerabilities.sh  # Trivy: known CVEs in every image and in our jars, secrets in the repo
+```
+
+Trust `certs/ca.crt` in your browser/OS (or pass `--cacert certs/ca.crt` to curl) to use the HTTPS URLs without warnings.
+Keycloak and Postgres need fresh volumes when switching from an older version of this stack: `docker compose down -v`.
+
+| URL | What |
+|---|---|
+| https://localhost | the API (through the nginx edge) and `/auth` (Keycloak login) |
+| https://localhost:8443/auth/admin | Keycloak admin console, this machine only (`kcadmin` / `KEYCLOAK_ADMIN_PASSWORD`) |
+| http://localhost:8761 | Eureka dashboard (`eureka` / `EUREKA_PASSWORD`) |
+| https://localhost:5601/app/apm/services | **Kibana → APM** (`docker compose --profile ui up -d kibana`; `elastic` / `ELASTIC_PASSWORD`) |
+| http://localhost:8090 | Kafka UI (`docker compose --profile tools up -d kafka-ui`) |
+
+Needs ~6 GB of Docker memory (Elasticsearch 768 MB heap, each JVM incl. Keycloak capped at 768 MB; Kibana +1 GB).
+
+## Security
+
+Defence in depth: the edge limits abuse per IP, Keycloak authenticates, the gateway verifies the token and limits
+per user, and every service verifies the token again and enforces roles itself.
+
+| Layer | Protection |
+|---|---|
+| Edge (nginx) | the only public port (443; 80 redirects). TLS 1.2/1.3, HSTS and security headers, no version banner. Per IP: 100 req/s (burst 200) for the API, 5 req/s (burst 20) for `/auth`, 50 concurrent connections. Header/body timeouts against slowloris, 64 KB body cap. Keycloak's admin console/API and master realm return 403. Sets `X-Forwarded-For` itself, so clients can't spoof their IP. |
+| Identity (Keycloak, realm `railway`) | humans log in on Keycloak's page only (authorization code + PKCE, **password grant disabled**). **TOTP second factor** required. Password policy: ≥ 12 chars, not the username, no reuse of the last 3. **Brute-force lockout** after 5 failures (growing wait, up to 15 min). Login and admin events recorded. Access tokens live 5 min; refresh tokens rotate. |
+| Machine clients | confidential clients `railway-<role>-bot`, client-credentials grant, secrets in `.env` |
+| Gateway | verifies RS256 signature (realm JWKS), issuer, audience `railway-api`, expiry. Per user: 200 req/s and 50 in-flight requests, counted in **Redis** so every gateway replica shares one budget (fails open if Redis is down; the edge limits still apply). |
+| Services | verify the token again and enforce roles; service-to-service calls forward the caller's JWT |
+| Transport | TLS with certificates from a private CA on every infrastructure hop; Postgres (`hostnossl … reject`), Kafka (`SASL_SSL` only), Redis (TLS port only) and Elasticsearch refuse plaintext. Clients verify certificates and host names (`sslmode=verify-full`, JVM truststore with only the internal CA). |
+| Data stores | one least-privilege login per service and database, Kafka ACLs per topic, Elasticsearch writer that can only append |
+| Audit | structured `AUDIT` events (`audit.event`, user, method, path, status, client IP), exported with the logs to Elasticsearch: `authentication-failed`, `access-denied`, `rate-limited` (gateway), `change` with the user who made it (services). Keycloak keeps its own login/admin events. |
+| Supply chain | `scripts/scan-vulnerabilities.sh` (Trivy, no account needed): fixable HIGH/CRITICAL CVEs in every image, including the libraries in our jars, plus secrets in the repository. Exit code 1 on findings, for CI. |
+
+| Realm role | Can |
+|---|---|
+| `VIEWER` | read everything |
+| `OPERATOR` | + create/update stations and lines, open/close lines |
+| `DISPATCHER` | + register trains, schedule and drive trips |
+| `ADMIN` | everything + `/actuator/**` (user `admin` and `railway-admin-bot` also hold OPERATOR and DISPATCHER) |
+
+```bash
+set -a; . ./.env; set +a
+TOKEN=$(curl -s --cacert certs/ca.crt https://localhost/auth/realms/railway/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=railway-dispatcher-bot -d "client_secret=$DISPATCHER_CLIENT_SECRET" \
+  | jq -r .access_token)
+curl --cacert certs/ca.crt -H "Authorization: Bearer $TOKEN" https://localhost/api/trips
+```
+
+Human users `admin`, `operator`, `dispatcher`, `viewer` (passwords in `.env`) set up TOTP at their first login.
+
+* The Resilience4j circuit breaker runs on the caller thread (`disable-thread-pool: true`), so the security and
+  tracing contexts are not lost on service-to-service calls.
+* Tests don't need Keycloak: `TestJwt` (security-common test-jar) signs tokens with a test key, and `@TestBean`
+  swaps the JWKS-based decoder for one that trusts that key. Issuer and audience rules are tested the same way.
+
+## Database: Liquibase
+
+Each service owns its database and schema (`src/main/resources/db/changelog`, SQL changesets). Hibernate only
+**validates** (`ddl-auto: validate`). Demo seed data uses Liquibase context `demo` (default), so tests run with
+context `test` and start empty. Highlights: unique constraints, check constraints on enums, indexes for every query path,
+`version` columns for optimistic locking, and a **partial unique index** `ux_trips_one_active_per_train`.
+
+## N+1 queries
+
+| Where | Problem | Fix | Proof |
+|---|---|---|---|
+| `GET /api/trips` | EAGER `train` + EAGER `route` → 1 + 2N statements | LAZY + `@EntityGraph({"train","route"})` on every read query | `TripQueryCountIT`: exactly **1** SQL statement for any number of trips |
+| `GET /api/lines` | EAGER `stops` → 1 + N | LAZY + `@EntityGraph("stops")` | `LineApiIT.listingLinesWithStopsIsOneQuery`: **1** statement |
+| anything not covered | | `hibernate.default_batch_fetch_size: 50` safety net (`where id in (...)`) | `TripQueryCountIT.naiveQueryWithoutFetchPlanNeedsExtraRoundTrips` |
+
+Tests count statements with Hibernate `Statistics` (`generate_statistics` is on in the test profile only).
+
+## Concurrency: optimistic and pessimistic locking
+
+| Scenario | Strategy | Why | Result | Test |
+|---|---|---|---|---|
+| Many dispatchers book **the same train** | **Pessimistic** `SELECT … FOR UPDATE` (`TrainRepository.lockByNumber`, 3 s lock timeout) | High contention is expected, and serializing gives exactly one winner plus clean errors | 1 × 201, rest 409 | `ConcurrencyIT.onlyOneOfMany…` (12 threads), k6 `contention` (20 VUs × 5 rounds) |
+| Dispatcher departs a trip while the line-closure listener cancels it | **Optimistic** `@Version` on `Trip`/`Train` | Conflicts are rare, so no lock cost; the stale write is rejected | 409, or a Kafka redelivery that re-reads fresh state | `ConcurrencyIT.staleTripUpdate…` |
+| Two operators edit the same station | **Optimistic**, end-to-end: `ETag` = version, `If-Match` required to match | Prevents lost updates across HTTP round trips | 412 Precondition Failed | `StationApiIT.etagAndIfMatch…` |
+| Two transactions race on a station/line row | `@Version` | | `OptimisticLockingFailureException` → 409 | `StationApiIT.concurrentTransactions…` |
+| Anything bypassing the app | DB partial unique index | Last line of defence | constraint violation | `ConcurrencyIT.partialUniqueIndex…` |
+
+Remote calls (line-service, station-service) happen **before** the DB transaction opens (`TransactionTemplate`),
+so a slow downstream service never holds a connection or a row lock.
+
+## Tests: Testcontainers
+
+`./mvnw verify` runs unit tests (surefire) and `*IT` integration tests (failsafe) against **real PostgreSQL 17 and
+Kafka 4.1 containers** (`@ServiceConnection`), with Liquibase migrations and the real security filter chain
+(tokens are signed by the test stand-in for Keycloak, `TestJwt`), and a real Redis for the gateway's limiter:
+
+| Module | Integration tests |
+|---|---|
+| station-service | 401/403 rules, tampered token, ETag/If-Match (412), `@Version` conflict |
+| line-service | circuit-breaker fallback (`stationsVerified=false` with station-service down), N+1, roles, Kafka `LineStatusEvent` |
+| dispatch-service | pessimistic lock race (12 threads), optimistic conflict, partial unique index, N+1 query count, roles, Kafka `TripEvent` order/keys |
+| notification-service | Kafka → DB → secured API, idempotent redelivery |
+
+## Load test: k6
+
+```bash
+sh load-test/wait-ready.sh
+docker run --rm --network railway_default --env-file .env -e SSL_CERT_FILE=/certs/ca.crt \
+  -v "$PWD/certs/ca.crt:/certs/ca.crt:ro" -v "$PWD/load-test:/scripts" grafana/k6:1.8.3 run /scripts/railway-load.js
+```
+
+k6 runs inside the Docker network straight against the gateway over TLS (certificates verified), with Keycloak
+client-credentials tokens. Through the edge, nginx's per-IP limit would (correctly) throttle a single-IP load generator.
+
+Scenarios: `browse` (60 req/s reads), `dispatch` (10 VUs running full trip lifecycles), `contention` (20 VUs × 5 rounds
+fighting over one train each). Thresholds: error rate < 1 %, p95 < 300 ms (reads) and < 600 ms (writes), exactly one
+winner per contested train, and a teardown check that every contested train is booked exactly once.
+
+Result on a laptop (Docker Desktop, all 13 containers on one machine, fresh JVMs):
+
+| | value |
+|---|---|
+| throughput | ~128 req/s, 10.9 k requests, 0 errors |
+| reads p95 / p99 | 32 ms / 73 ms (TLS, Keycloak tokens, Redis limiter in the path) |
+| dispatcher writes p95 | 49 ms |
+| contention | 5 winners / 95 × 409, every train booked exactly once |
+
+**Lesson from the load test:** right after containers are recreated, the gateway can briefly route to a stale instance
+(old IP) and its circuit breakers open. That's correct behaviour, but it fails traffic if load starts too early. Mitigations
+now in place: Eureka lease expiry 15 s, LoadBalancer cache TTL 5 s, gateway `Retry` for idempotent GETs, fallbacks
+that log their cause, and `wait-ready.sh` that also waits for all breakers to be `CLOSED`.
+
+## Distributed tracing, logs and metrics: Elasticsearch + Kibana
+
+* Micrometer Observation → OpenTelemetry SDK → **OTLP** → Elastic **APM Server** → Elasticsearch → **Kibana APM**.
+* Traced: inbound HTTP (gateway and services), outbound `RestClient` calls, **Kafka produce and consume** (trace context
+  carried in Kafka headers). Individual SQL statements are not traced yet; add `net.ttddyy.observation:datasource-micrometer-spring-boot`
+  for JDBC spans.
+* Logs are exported via OTLP with `trace.id`/`span.id` (Kibana shows a trace's logs next to it); the console log pattern
+  also includes the trace id.
+* JVM/HTTP/Kafka metrics are exported via OTLP (`management.otlp.metrics`).
+* Example trace (one `POST /api/trips`):
+  ```
+  api-gateway           http post                        361 ms
+  ├─ dispatch-service   http post /api/trips             350 ms
+  │  ├─ http get  ──▶ line-service  http get /api/lines/{code}   50 ms
+  │  └─ railway.trip-events send                         112 ms
+  └─ notification-service  railway.trip-events process   181 ms   (async, same trace)
+  ```
+* Spring Security observations are disabled (`management.observations.enable.spring.security=false`): they produced
+  more than 95 % of all telemetry (2 span events per filter per request).
+* Sampling is 100 % for the demo. Use `TRACING_SAMPLING=0.1` (or tail-based sampling) under real traffic.
+
+## API summary
+
+| Method | Path | Role |
+|---|---|---|
+| POST | `/auth/realms/railway/protocol/openid-connect/token` (Keycloak) | client credentials |
+| GET | `/api/stations`, `/api/stations/{code}` (ETag), `/batch?codes=` | any |
+| POST/PUT(If-Match)/DELETE, PATCH `/{code}/active` | `/api/stations…` | OPERATOR |
+| GET | `/api/lines` (`?status=`, `?station=`), `/api/lines/{code}` | any |
+| POST/PUT/DELETE, PATCH `/{code}/status` | `/api/lines…` | OPERATOR |
+| GET | `/api/trains`, `/api/trips` (`?status=`, `?line=`), `/api/trips/{id}` | any |
+| POST/PATCH | `/api/trains`, `/api/trips`, `/{id}/depart` `/position` `/delay` `/arrive` `/cancel` | DISPATCHER |
+| GET | `/api/notifications` (`?limit=`, `?severity=`), `/trips/{id}`, `/lines/{code}` | any |
+
+## Known limitations / next steps
+
+* The private CA is for local use. In production use certificates from your PKI or ACME (the edge certificate from a
+  public CA), and rotate them.
+* Gateway → service HTTP is plain inside the Docker network. A service mesh (mTLS) would encrypt and authenticate it too.
+* Volumetric DDoS (bandwidth exhaustion) can't be stopped by anything on the same host. Put a CDN / scrubbing
+  service (Cloudflare, AWS Shield, …) in front of the edge in production.
+* Secrets live in `.env`. In production use a secret manager (Vault, cloud KMS) and rotate them.
