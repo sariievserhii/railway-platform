@@ -43,3 +43,7 @@ certs/
 
 # local scan reports (scripts/scan-vulnerabilities.sh)
 reports/
+
+# web console (npm)
+web-console/node_modules/
+web-console/dist/

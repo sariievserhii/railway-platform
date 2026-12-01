@@ -61,7 +61,7 @@ sh scripts/init-certs.sh          # once: private CA + TLS certificates -> certs
 ./mvnw clean verify               # unit + Testcontainers integration tests (needs Docker)
 docker compose up -d --build      # everything incl. edge, Keycloak, Postgres, Kafka, Redis, Elasticsearch, APM
 sh load-test/wait-ready.sh        # waits until all routes answer through the edge
-sh scripts/security-check.sh      # replays 76 attacks against the running stack
+sh scripts/security-check.sh      # replays 82 attacks against the running stack
 sh scripts/scan-vulnerabilities.sh  # Trivy: known CVEs in every image and in our jars, secrets in the repo
 ```
 
@@ -75,7 +75,7 @@ Keycloak and Postgres need fresh volumes when switching from an older version of
 
 | URL | What |
 |---|---|
-| https://localhost | the API (through the nginx edge) and `/auth` (Keycloak login) |
+| https://localhost | **web console** (sign in with a human user from `.env`, TOTP set up at first login); the API at `/api`, Keycloak at `/auth` |
 | https://localhost:8443/auth/admin | Keycloak admin console, this machine only (`kcadmin` / `KEYCLOAK_ADMIN_PASSWORD`) |
 | http://localhost:8761 | Eureka dashboard (`eureka` / `EUREKA_PASSWORD`) |
 | https://localhost:5601/app/apm/services | **Kibana → APM** (`docker compose --profile ui up -d kibana`; `elastic` / `ELASTIC_PASSWORD`) |
@@ -146,6 +146,36 @@ Human users `admin`, `operator`, `dispatcher`, `viewer` (passwords in `.env`) se
   tracing contexts are not lost on service-to-service calls.
 * Tests don't need Keycloak: `TestJwt` (security-common test-jar) signs tokens with a test key, and `@TestBean`
   swaps the JWKS-based decoder for one that trusts that key. Issuer and audience rules are tested the same way.
+
+## Web console
+
+`web-console/`: React 19 + TypeScript (Vite), built into the nginx edge image and served at `https://localhost/`.
+
+| Section | Everyone | Operator / admin | Dispatcher / admin |
+|---|---|---|---|
+| Network | map of all lines and stations (drawn from station coordinates), line list | open / maintenance / close a line | |
+| Stations | list with filter | activate / deactivate | |
+| Trips | list with status and line filters, updates every 15 s | | register trains, schedule trips; depart, report position, delay, arrive, cancel (only what the trip's state allows) |
+| Notifications | latest 50, by severity, updates every 10 s | | |
+
+* **Login:** Keycloak's `railway-web` client, authorization code + PKCE (`oidc-client-ts`). Passwords and the TOTP
+  second factor are entered on Keycloak's page, never in the app. Access tokens (5 min) are renewed with the refresh
+  token and kept in the tab's session storage. After login you return to the section you started from.
+* **Same origin:** the console, `/api` and `/auth` are all served from `https://localhost`, so there's no CORS.
+* **Roles** come from the token's `roles` claim and only hide actions. The services enforce every rule themselves.
+* **Errors:** the services' RFC 9457 problem details are shown as they are ("Train IC-1 is already assigned…").
+* **Content-Security-Policy:** scripts, styles and requests from this origin only. No inline code, no `eval`, no
+  third-party hosts (no map tiles either), and the console can't be framed. The API keeps `default-src 'none'`.
+
+```bash
+cd web-console
+npm ci
+npm run typecheck && npm test && npm run build   # what CI and the edge image build run
+```
+
+The edge image runs the type check and tests during `docker compose build`, so a broken console is never deployed.
+`npm run dev` starts Vite's dev server, but Keycloak only accepts `https://localhost/` as a redirect address: develop
+against the built console, or add `http://localhost:5173/*` to the `railway-web` client in Keycloak's admin console.
 
 ## Database: Liquibase
 

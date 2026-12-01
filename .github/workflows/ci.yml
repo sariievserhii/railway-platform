@@ -44,6 +44,34 @@ jobs:
             **/target/failsafe-reports/
           retention-days: 7
 
+  web-console:
+    name: Web console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web-console
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web-console/package-lock.json
+
+      - name: Install (exact versions from the lockfile)
+        run: npm ci --no-audit --no-fund
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit and component tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
   lint:
     name: Lint scripts and compose
     runs-on: ubuntu-24.04

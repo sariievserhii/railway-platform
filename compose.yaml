@@ -78,7 +78,7 @@ x-kafka-secrets: &kafka-secrets
 services:
   # ------------------------------------------------------------------ edge (the only public entry point)
   edge:
-    build: docker/images/nginx          # official nginx + Alpine security updates
+    build: { context: ., dockerfile: docker/images/nginx/Dockerfile }   # nginx + security updates + web console
     image: railway-nginx:1.30.8-patched
     ports:
       - "443:443"
@@ -86,6 +86,7 @@ services:
     volumes:
       - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./docker/nginx/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro
+      - ./docker/nginx/web-console-csp.conf:/etc/nginx/snippets/web-console-csp.conf:ro
       - ./certs/edge.crt:/etc/nginx/certs/edge.crt:ro
       - ./certs/edge.key:/etc/nginx/certs/edge.key:ro
       - ./certs/ca.crt:/etc/nginx/certs/ca.crt:ro

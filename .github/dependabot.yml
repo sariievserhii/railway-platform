@@ -23,6 +23,19 @@ updates:
       - dependency-name: "org.springframework.boot:*"
         update-types: ["version-update:semver-major"]
 
+  # web console (React, Vite, test tooling)
+  - package-ecosystem: npm
+    directory: /web-console
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      build-and-test-tools:
+        patterns: ["vite", "@vitejs/*", "vitest", "typescript", "jsdom", "@testing-library/*"]
+
   # base images of our services and of the patched infrastructure images
   - package-ecosystem: docker
     directories:

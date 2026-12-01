@@ -1,2 +1,9 @@
+# The Docker build context is the repository root: send only what images need.
 **
+# service images: the boot jars built by Maven
 !*/target/*.jar
+# edge image: the web console sources (it is built inside the image)
+!web-console/
+!web-console/**
+web-console/node_modules
+web-console/dist

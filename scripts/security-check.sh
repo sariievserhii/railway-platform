@@ -138,6 +138,15 @@ check "gateway: another user is served normally during the flood" 5 "$(grep -c 2
 check "per-user limits are shared state in Redis (limiter scripts executed there)" yes "$([ "$(docker exec railway-redis-1 sh -c 'redis-cli --tls --cacert /certs/ca.crt -h redis info commandstats' 2>/dev/null | sed -n 's/^cmdstat_evalsha:calls=\([0-9]*\).*/\1/p;s/^cmdstat_eval:calls=\([0-9]*\).*/\1/p' | head -1)" -gt 0 ] 2>/dev/null && echo yes || echo no)"
 check "circuit breakers still CLOSED after the floods" 0 "$(c -H "Authorization: Bearer $ADMIN" "$E/actuator/circuitbreakers" | grep -cE '"state":"(OPEN|HALF_OPEN)"')"
 
+echo "== 5b. Web console"
+CONSOLE_HEADERS=$(c -D - -o console.tmp "$E/")
+check "console page is served" 1 "$(grep -c '<title>Railway Console' console.tmp)"
+check "console CSP allows scripts from this origin only (no inline, no eval)" yes "$(echo "$CONSOLE_HEADERS" | grep -i '^content-security-policy:' | grep "script-src 'self'" | grep -qvE "unsafe-inline|unsafe-eval" && echo yes || echo no)"
+check "console page contains no inline script (so the strict CSP can hold)" 0 "$(grep -cE '<script>|<script [^>]*>[^<]' console.tmp)"; rm -f console.tmp
+check "console cannot be framed (clickjacking)" yes "$(echo "$CONSOLE_HEADERS" | grep -qi "frame-ancestors 'none'" && echo "$CONSOLE_HEADERS" | grep -qi '^x-frame-options: DENY' && echo yes || echo no)"
+check "API keeps its stricter policy next to the console" yes "$(c -D - -o /dev/null "$E/api/stations" | grep -qi "^content-security-policy: default-src 'none'" && echo yes || echo no)"
+check "login result cannot be sent to a foreign site (redirect_uri)" 400 "$(code "$E/auth/realms/railway/protocol/openid-connect/auth?client_id=railway-web&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fattacker.example%2F&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")"
+
 echo "== 6. Transport security (TLS everywhere, plaintext refused)"
 check "edge certificate verified (https://localhost)" verified "$(tls_verified localhost:443)"
 check "plain HTTP is redirected to HTTPS" 301 "$(code http://localhost/api/stations)"
