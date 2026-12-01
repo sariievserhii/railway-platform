@@ -15,6 +15,14 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration(proxyBeanMethods = false)
 public class RegistrySecurityConfig {
 
+    /*
+     * java:S4502 (CSRF disabled for /eureka/**) reviewed: Eureka clients are services, not browsers, and send no CSRF
+     * token. The registry uses basic auth (which browsers do cache), so the remaining exposure is an administrator's
+     * browser: the port is bound to 127.0.0.1 only, and registrations must be JSON or XML, which a cross-site form
+     * cannot send (any other content type is a CORS preflight, which the registry does not allow). The dashboard
+     * itself keeps CSRF protection.
+     */
+    @SuppressWarnings("java:S4502")
     @Bean
     SecurityFilterChain registrySecurity(HttpSecurity http) {
         return http

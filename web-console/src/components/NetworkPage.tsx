@@ -26,7 +26,7 @@ export function NetworkPage({ permissions }: { permissions: Permissions }) {
           <NetworkMap stations={stations.data} lines={sorted} selectedLine={selected} onSelectLine={setSelected} />
           <p className="legend">
             <span className="swatch swatch-open" /> open <span className="swatch swatch-maintenance" /> maintenance{' '}
-            <span className="swatch swatch-closed" /> closed · click a line on the map or in the table
+            <span className="swatch swatch-closed" /> closed · click a line on the map, or its code in the table
           </p>
         </div>
       )}
@@ -50,12 +50,19 @@ export function NetworkPage({ permissions }: { permissions: Permissions }) {
         </thead>
         <tbody>
           {sorted.map((line) => (
-            <tr
-              key={line.code}
-              className={line.code === selected ? 'selected' : undefined}
-              onClick={() => setSelected(line.code)}
-            >
-              <td>{line.code}</td>
+            <tr key={line.code} className={line.code === selected ? 'selected' : undefined}>
+              <td>
+                {/* a real button: reachable and usable with the keyboard, unlike a clickable row */}
+                <button
+                  type="button"
+                  className="link-button"
+                  aria-pressed={line.code === selected}
+                  aria-label={`Show line ${line.code} on the map`}
+                  onClick={() => setSelected(line.code)}
+                >
+                  {line.code}
+                </button>
+              </td>
               <td>{line.name}</td>
               <td>{line.lengthKm} km</td>
               <td>{line.maxSpeedKmh} km/h</td>
@@ -98,7 +105,7 @@ function LineStatusControl({ line, onChanged }: { line: Line; onChanged: () => v
   }
 
   return (
-    <div className="inline-form" onClick={(e) => e.stopPropagation()}>
+    <div className="inline-form">
       <select aria-label={`New status for ${line.code}`} value={status} onChange={(e) => setStatus(e.target.value as LineStatus)}>
         {LINE_STATUSES.map((s) => (
           <option key={s} value={s}>

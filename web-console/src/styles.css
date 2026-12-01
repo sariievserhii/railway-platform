@@ -97,3 +97,6 @@ input, select { font: inherit; padding: 0.3rem 0.5rem; border: 1px solid var(--b
 .notification .when, .notification .what { color: var(--muted); }
 
 .login-error { max-width: 480px; margin: 15vh auto; background: var(--surface); padding: 2rem; border-radius: 10px; border: 1px solid var(--border); }
+.link-button { background: none; border: none; padding: 0; color: var(--accent); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.link-button[aria-pressed="true"] { text-decoration: none; }
+.link-button:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -44,8 +44,11 @@ public class RailwaySecurityConfiguration {
         return registration;
     }
 
-    // every service declares exactly one AuthorizationRules bean; the IDE sees all services' beans at once
-    @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
+    // every service declares exactly one AuthorizationRules bean; the IDE sees all services' beans at once.
+    // java:S4502 (CSRF disabled) reviewed: these APIs are stateless and authenticate only with a bearer token in
+    // the Authorization header. CSRF abuses credentials a browser attaches on its own (cookies, basic auth); a
+    // bearer header is never attached automatically, so a forged cross-site request arrives unauthenticated (401).
+    @SuppressWarnings({"SpringJavaInjectionPointsAutowiringInspection", "java:S4502"})
     @Bean
     SecurityFilterChain railwaySecurityFilterChain(HttpSecurity http, AuthorizationRules rules) {
         return http
