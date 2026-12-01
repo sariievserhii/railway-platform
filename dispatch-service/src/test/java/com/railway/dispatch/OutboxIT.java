@@ -7,13 +7,20 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import com.railway.common.event.Topics;
 import com.railway.dispatch.service.TripSchedulingService;
@@ -22,6 +29,8 @@ import com.railway.support.outbox.OutboxRelay;
 import com.railway.support.outbox.OutboxWriter;
 import com.railway.support.outbox.TraceContextCarrier;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.TimeGauge;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -73,8 +82,9 @@ class OutboxIT extends AbstractDispatchIT {
     }
 
     private long pendingFor(String key) {
-        return jdbc.queryForObject("select count(*) from outbox_events where message_key = ? and published_at is null",
+        Long count = jdbc.queryForObject("select count(*) from outbox_events where message_key = ? and published_at is null",
                 Long.class, key);
+        return count == null ? 0 : count; // count(*) always returns a row; the null check only satisfies the API
     }
 
     private List<ConsumerRecord<String, String>> consume(String key, int expected) {
@@ -146,7 +156,7 @@ class OutboxIT extends AbstractDispatchIT {
                 .willReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down"))) // event 2
                 .willReturn(ok);                                                         // retry: 2, then 3
         OutboxRelay relayAgainstFlakyKafka = new OutboxRelay(jdbc, txManager, flakyKafka, json,
-                TraceContextCarrier.none(), new OutboxProperties(true, 500L, 100, Duration.ofSeconds(1), Duration.ofDays(7)));
+                TraceContextCarrier.none(), new OutboxProperties(true, 500L, 100, Duration.ofSeconds(1), Duration.ofDays(7), 5_000));
 
         assertThat(relayAgainstFlakyKafka.publishPending()).as("first run: event 1 only").isEqualTo(1);
         assertThat(jdbc.queryForList("select attempts, last_error from outbox_events where message_key = 'k' "
@@ -190,15 +200,93 @@ class OutboxIT extends AbstractDispatchIT {
     }
 
     @Test
-    void publishedEventsAreCleanedUpAfterTheRetentionPeriod() {
+    void publishedEventsAreCleanedUpAfterTheRetentionPeriodButUnpublishedOnesNever() {
         jdbc.update("""
                 insert into outbox_events (topic, message_key, payload, created_at, published_at)
                 values ('t', 'old', '{}', now() - interval '30 days', now() - interval '30 days'),
-                       ('t', 'recent', '{}', now(), now())""");
+                       ('t', 'recent', '{}', now(), now()),
+                       ('t', 'old-unpublished', '{}', now() - interval '30 days', null)""");
 
         relay.cleanUp();
 
-        assertThat(jdbc.queryForObject("select count(*) from outbox_events where message_key = 'old'", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from outbox_events where message_key = 'recent'", Long.class)).isEqualTo(1);
+        assertThat(countByKey("old")).isZero();
+        assertThat(countByKey("recent")).isEqualTo(1);
+        // never reached Kafka: deleting it would lose the event, however old it is
+        assertThat(countByKey("old-unpublished")).isEqualTo(1);
+    }
+
+    @Test
+    void cleanupWorksThroughALargeBacklogInSmallBatches() {
+        jdbc.update("""
+                insert into outbox_events (topic, message_key, payload, created_at, published_at)
+                select 't', 'backlog', '{}', now() - interval '30 days', now() - interval '30 days'
+                from generate_series(1, 10)""");
+        OutboxRelay smallBatches = relayWith(4); // 10 rows need 3 batches: 4 + 4 + 2
+
+        assertThat(smallBatches.cleanUp()).isGreaterThanOrEqualTo(10);
+        // one batch alone would have left 6: everything gone proves the loop
+        assertThat(countByKey("backlog")).isZero();
+    }
+
+    @Test
+    void onlyOneReplicaCleansAtATime() throws Exception {
+        jdbc.update("""
+                insert into outbox_events (topic, message_key, payload, created_at, published_at)
+                values ('t', 'contended', '{}', now() - interval '30 days', now() - interval '30 days')""");
+
+        // "another replica" is cleaning right now: it holds the cleanup lock on its own connection
+        DataSource dataSource = Objects.requireNonNull(jdbc.getDataSource());
+        try (Connection otherReplica = dataSource.getConnection()) {
+            advisory(otherReplica, "select pg_advisory_lock(?)");
+            try {
+                assertThat(relay.cleanUp()).as("skipped while the lock is taken").isZero();
+                assertThat(countByKey("contended")).isEqualTo(1);
+            } finally {
+                // explicitly: a pooled connection's session (and its lock) outlives close()
+                advisory(otherReplica, "select pg_advisory_unlock(?)");
+            }
+        }
+
+        relay.cleanUp();
+        assertThat(countByKey("contended")).isZero();
+    }
+
+    @Test
+    void cleanupRefusesToRunInsideATransaction() {
+        assertThatThrownBy(() -> new TransactionTemplate(txManager).executeWithoutResult(s -> relay.cleanUp()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("outside a transaction");
+    }
+
+    @Test
+    void ageOfTheOldestPendingEventRevealsAStuckBacklog(@Autowired MeterRegistry meters) {
+        assertThat(relay.oldestPendingAgeSeconds()).as("nothing pending").isZero();
+
+        jdbc.update("""
+                insert into outbox_events (topic, message_key, payload, created_at)
+                values ('t', 'stuck', '{}', now() - interval '10 minutes'),
+                       ('t', 'fresh', '{}', now())""");
+
+        // the fresh event doesn't hide the stuck one: the age is the OLDEST event's
+        assertThat(relay.oldestPendingAgeSeconds()).isBetween(600.0, 660.0);
+        TimeGauge gauge = meters.get("railway.outbox.pending.oldest.age").timeGauge();
+        assertThat(gauge.value(TimeUnit.SECONDS)).isBetween(600.0, 660.0);
+    }
+
+    private static void advisory(Connection con, String sql) throws SQLException {
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setLong(1, OutboxRelay.CLEANUP_LOCK_KEY);
+            ps.execute();
+        }
+    }
+
+    private long countByKey(String key) {
+        Long count = jdbc.queryForObject("select count(*) from outbox_events where message_key = ?", Long.class, key);
+        return count == null ? 0 : count;
+    }
+
+    private OutboxRelay relayWith(int cleanupBatchSize) {
+        return new OutboxRelay(jdbc, txManager, mock(), json, TraceContextCarrier.none(),
+                new OutboxProperties(true, 500L, 100, Duration.ofSeconds(1), Duration.ofDays(7), cleanupBatchSize));
     }
 }

@@ -1,7 +1,10 @@
 package com.railway.support.outbox;
 
+import java.util.concurrent.TimeUnit;
+
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.TimeGauge;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,10 +44,17 @@ public class OutboxConfiguration {
                             KafkaTemplate<String, String> kafka, JsonMapper json, TraceContextCarrier traces,
                             OutboxProperties props, ObjectProvider<MeterRegistry> meters) {
         OutboxRelay relay = new OutboxRelay(jdbc, txManager, kafka, json, traces, props);
-        // a growing backlog means Kafka is unreachable or the relay is stuck: alert on it
-        meters.ifAvailable(registry -> Gauge.builder("railway.outbox.pending", relay, OutboxRelay::pendingCount)
-                .description("Events committed to the outbox but not yet acknowledged by Kafka")
-                .register(registry));
+        meters.ifAvailable(registry -> {
+            Gauge.builder("railway.outbox.pending", relay, OutboxRelay::pendingCount)
+                    .description("Events committed to the outbox but not yet acknowledged by Kafka")
+                    .register(registry);
+            // the alerting signal: a big count can just mean "busy"; an old oldest event means "stuck"
+            // (Kafka unreachable, or one event keeps failing and, to keep order, holds back the rest)
+            TimeGauge.builder("railway.outbox.pending.oldest.age", relay, TimeUnit.SECONDS,
+                            OutboxRelay::oldestPendingAgeSeconds)
+                    .description("How long the oldest unpublished outbox event has been waiting (0 when none)")
+                    .register(registry);
+        });
         return relay;
     }
 

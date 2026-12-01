@@ -172,6 +172,22 @@ Tests count statements with Hibernate `Statistics` (`generate_statistics` is on 
 Remote calls (line-service, station-service) happen **before** the DB transaction opens (`TransactionTemplate`),
 so a slow downstream service never holds a connection or a row lock.
 
+## Event publishing: transactional outbox
+
+line-service and dispatch-service never send to Kafka inside a business transaction. They write the event to an
+`outbox_events` table **in the same transaction** as the change (`OutboxWriter`), and a relay publishes it
+afterwards (`OutboxRelay`, service-support). A change and its event are committed together or not at all, even if
+the service crashes in between.
+
+| Concern | How |
+|---|---|
+| Delivery | at least once: marked published only after Kafka acknowledged it; consumers are idempotent |
+| Order | by id; the relay stops at the first failure so a later event for the same key never overtakes it |
+| Replicas | one relay at a time per database (Postgres advisory lock) |
+| Tracing | the trace context is stored with the event, so the Kafka publish continues the original request's trace |
+| Cleanup | published events are kept `railway.outbox.retention` (7 days) for troubleshooting, then deleted nightly (`railway.outbox.cleanup-cron`, 03:15) in batches of `railway.outbox.cleanup-batch-size` (5,000) rows, one short transaction each, by one replica at a time. Unpublished events are **never** deleted |
+| Monitoring | `railway.outbox.pending` (backlog size) and `railway.outbox.pending.oldest.age` (seconds the oldest unpublished event has waited). **Alert on the age** (e.g. > 5 min): it separates "busy" from "stuck" (Kafka down, or one event failing and holding back the rest) |
+
 ## Tests: Testcontainers
 
 `./mvnw verify` runs unit tests (surefire) and `*IT` integration tests (failsafe) against **real PostgreSQL 17 and
