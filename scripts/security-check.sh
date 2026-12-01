@@ -4,6 +4,11 @@
 # Safe to re-run: the account used for the lockout test (viewer, a human account no script logs in with) is
 # unlocked again at the end through Keycloak's admin API.
 cd "$(dirname "$0")/.."
+# Requirements: curl >= 7.66 (--parallel), OpenSSL 3 (s_client -starttls postgres / -verify_hostname).
+# macOS ships LibreSSL as "openssl": brew install openssl@3 and put $(brew --prefix openssl@3)/bin first in PATH.
+openssl version 2>/dev/null | grep -qE '^OpenSSL [3-9]' || {
+  echo "security-check needs OpenSSL 3.x as 'openssl' (found: $(openssl version 2>/dev/null || echo none))." >&2
+  echo "macOS: brew install openssl@3 && export PATH=\"\$(brew --prefix openssl@3)/bin:\$PATH\"" >&2; exit 2; }
 set -a; . ./.env; set +a
 E=${BASE_URL:-https://localhost}              # the public edge
 KC=https://localhost:8443/auth                # Keycloak admin (this machine only)
@@ -14,7 +19,10 @@ check() { # $1 description, $2 expected, $3 actual
   if [ "$2" = "$3" ]; then PASS=$((PASS+1)); printf "  PASS  %-74s (%s)\n" "$1" "$3"
   else FAIL=$((FAIL+1)); printf "  FAIL  %-74s expected %s, got %s\n" "$1" "$2" "$3"; fi
 }
-c() { curl -s --cacert certs/ca.crt --ssl-revoke-best-effort "$@"; }  # TLS verified against the internal CA (revocation: best effort, Windows schannel)
+# TLS verified against the internal CA. Windows (schannel) curl also needs revocation checks to be best-effort:
+# a private CA publishes no CRL. Other curl builds don't need (and older ones don't know) that flag.
+REVOKE=$(curl -V | grep -q Schannel && echo --ssl-revoke-best-effort)
+c() { curl -s --cacert certs/ca.crt $REVOKE "$@"; }
 code() { c -o /dev/null -w '%{http_code}' "$@"; }
 json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 token() { # $1 role -> client-credentials token of railway-<role>-bot

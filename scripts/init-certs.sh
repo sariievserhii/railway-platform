@@ -3,7 +3,7 @@
 #   sh scripts/init-certs.sh          -> creates what is missing
 #   sh scripts/init-certs.sh --force  -> regenerates everything
 # Production: replace with certificates from your real CA (e.g. Let's Encrypt for the edge, an internal CA or
-# cert-manager for infrastructure). Needs openssl; keytool (any JDK) for the Java truststore.
+# cert-manager for infrastructure). Needs openssl (any 3.x) and Docker (or a local JDK) for the Java truststore.
 set -eu
 cd "$(dirname "$0")/.."
 [ -f .env ] || { echo "run scripts/init-env.sh first"; exit 1; }
@@ -51,12 +51,17 @@ fi
 
 # Java truststore with the CA, used by every JVM (services, gateway, Kafka clients)
 if [ ! -f "$D/truststore.p12" ]; then
+  # keytool from a local JDK, otherwise from the same JRE image the services run on (works on any OS with
+  # Docker, which the stack needs anyway). openssl's -jdktrust is not an option: it needs OpenSSL >= 3.2,
+  # newer than e.g. Debian 12 / Ubuntu 22.04 ship.
   if command -v keytool >/dev/null 2>&1; then
     keytool -importcert -noprompt -alias railway-ca -file "$D/ca.crt" -keystore "$D/truststore.p12" \
       -storetype PKCS12 -storepass "$TRUSTSTORE_PASSWORD" >/dev/null
   else
-    openssl pkcs12 -export -nokeys -in "$D/ca.crt" -jdktrust anyExtendedKeyUsage -out "$D/truststore.p12" \
-      -passout "pass:$TRUSTSTORE_PASSWORD"
+    HOST_DIR=$(pwd -W 2>/dev/null || pwd)
+    docker run --rm -e STOREPASS="$TRUSTSTORE_PASSWORD" -v "$HOST_DIR/$D:/certs" eclipse-temurin:25-jre \
+      sh -c 'keytool -importcert -noprompt -alias railway-ca -file /certs/ca.crt -keystore /certs/truststore.p12 \
+        -storetype PKCS12 -storepass "$STOREPASS" >/dev/null && chmod 644 /certs/truststore.p12'
   fi
   echo "created truststore"
 fi

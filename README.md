@@ -78,6 +78,31 @@ Keycloak and Postgres need fresh volumes when switching from an older version of
 
 Needs ~6 GB of Docker memory (Elasticsearch 768 MB heap, each JVM incl. Keycloak capped at 768 MB; Kibana +1 GB).
 
+### Platform support (Windows, macOS, Linux; Intel/AMD and ARM)
+
+The application runs in containers and every image exists for `amd64` and `arm64` (Apple Silicon, ARM servers).
+The Java code has no OS-specific paths, line endings or locale-dependent logic. The scripts are POSIX `sh`, checked
+with `dash` and BusyBox `ash`; files used inside containers are forced to LF line endings by `.gitattributes`.
+
+| You need | Notes |
+|---|---|
+| Docker (Desktop or Engine) with Compose v2 | everything else runs in containers |
+| JDK 25 | only to build and run tests (`./mvnw` / `mvnw.cmd`) |
+| `sh`, `curl` ≥ 7.66, `openssl` 3.x | for the scripts. **Windows:** Git Bash. **macOS:** `openssl` is LibreSSL, so `brew install openssl@3` and put it first in `PATH` (`security-check.sh` tells you). `init-certs.sh` needs no JDK: without `keytool` it uses the one in the Temurin image. |
+
+| OS | Extra step |
+|---|---|
+| Linux | Elasticsearch needs `sudo sysctl -w vm.max_map_count=262144` (Docker Desktop already sets it). With SELinux (Fedora, RHEL) add `:z` to the bind mounts in `compose.yaml`. Rootless Docker can't bind ports 80/443: use rootful Docker or allow it with `sysctl net.ipv4.ip_unprivileged_port_start=80`. |
+| macOS | nothing beyond OpenSSL 3 for the scripts |
+| Windows | run scripts from Git Bash. In `docker run -v "$PWD/..."` commands, use `"$(pwd -W)/..."` and `MSYS_NO_PATHCONV=1` (the scripts already do this) |
+
+### Patched infrastructure images
+
+`docker/images/{kafka,postgres,nginx}` extend the official images with security fixes the upstream images don't
+ship yet: Alpine package upgrades, Postgres' outdated `gosu` replaced by `su-exec`, and Kafka's bundled
+`lz4-java`/`snappy-java` replaced by fixed releases (SHA-256 pinned in the Dockerfile). Each Dockerfile says when it
+can be dropped; Dependabot proposes newer base tags.
+
 ## Security
 
 Defence in depth: the edge limits abuse per IP, Keycloak authenticates, the gateway verifies the token and limits
@@ -93,7 +118,7 @@ per user, and every service verifies the token again and enforces roles itself.
 | Transport | TLS with certificates from a private CA on every infrastructure hop; Postgres (`hostnossl … reject`), Kafka (`SASL_SSL` only), Redis (TLS port only) and Elasticsearch refuse plaintext. Clients verify certificates and host names (`sslmode=verify-full`, JVM truststore with only the internal CA). |
 | Data stores | one least-privilege login per service and database, Kafka ACLs per topic, Elasticsearch writer that can only append |
 | Audit | structured `AUDIT` events (`audit.event`, user, method, path, status, client IP), exported with the logs to Elasticsearch: `authentication-failed`, `access-denied`, `rate-limited` (gateway), `change` with the user who made it (services). Keycloak keeps its own login/admin events. |
-| Supply chain | `scripts/scan-vulnerabilities.sh` (Trivy, no account needed): fixable HIGH/CRITICAL CVEs in every image, including the libraries in our jars, plus secrets in the repository. Exit code 1 on findings, for CI. |
+| Supply chain | `scripts/scan-vulnerabilities.sh` (Trivy, no account needed): fixable HIGH/CRITICAL CVEs in every image, including the libraries in our jars, plus secrets in the repository. Exit code 1 on findings, for CI. `.github/dependabot.yml` opens weekly update PRs for Maven, Dockerfiles, compose images and GitHub Actions once the repository is on GitHub. The Testcontainers image tags in `test-support` (`PostgresContainers`, `KafkaContainers`) aren't seen by Dependabot: keep them in step with `compose.yaml`. |
 
 | Realm role | Can |
 |---|---|

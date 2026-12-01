@@ -6,8 +6,10 @@
 cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
 BASE=${BASE_URL:-https://localhost}
-# --ssl-revoke-best-effort: Windows (schannel) curl would otherwise fail on a private CA without a CRL
-CURL="curl -s --cacert certs/ca.crt --ssl-revoke-best-effort"
+# Windows (schannel) curl fails on a private CA without a CRL unless revocation checks are best-effort;
+# other curl builds verify the same way without that flag (and older ones would reject it)
+REVOKE=$(curl -V | grep -q Schannel && echo --ssl-revoke-best-effort)
+CURL="curl -s --cacert certs/ca.crt $REVOKE"
 
 token() { # $1 = role (admin, viewer, ...), $2 = client secret
   $CURL -X POST "$BASE/auth/realms/railway/protocol/openid-connect/token" \
