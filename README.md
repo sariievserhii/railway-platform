@@ -241,6 +241,27 @@ Result on a laptop (Docker Desktop, all 13 containers on one machine, fresh JVMs
 now in place: Eureka lease expiry 15 s, LoadBalancer cache TTL 5 s, gateway `Retry` for idempotent GETs, fallbacks
 that log their cause, and `wait-ready.sh` that also waits for all breakers to be `CLOSED`.
 
+## JVM and GC
+
+Each Java service runs in a 768 MB container (heap: 75% = 576 MB) with the **Serial GC**, chosen explicitly and
+**measured**, not assumed. Below ~1.8 GB of memory the JVM picks Serial by itself anyway; the question was whether
+G1 would do better. `load-test/measure.sh` runs the k6 test the same way for any JVM configuration (redeploy, warm-up,
+measured run) and reads every GC pause from the GC log:
+
+| Configuration | GC pause max (gateway / dispatch) | Request p95 / p99 | Verdict |
+|---|---|---|---|
+| Serial, no CPU limit | 26 / 22 ms | 29 / 60 ms | **kept** |
+| G1, no CPU limit | 101 / 149 ms | 50 / 111 ms | worse: each JVM sizes G1's threads for all 20 host cores |
+| G1, 2 CPUs per service | 29 / 30 ms | 25 / 62 ms | equal, but more GC CPU |
+| Serial, 2 CPUs per service | 17 / 21 ms | 41 / 91 ms | GC equal; latency within run-to-run noise or CPU throttling |
+
+GC logging stays on (`-Xlog:gc`, in each container's log), so every pause is visible. Revisit G1 (together with CPU
+limits) if heaps grow past ~1–2 GB. Try a configuration:
+
+```bash
+JVM_OPTS='-XX:+UseG1GC -Xlog:gc:stdout:uptime,level,tags' JVM_CPUS=2 sh load-test/measure.sh g1-try
+```
+
 ## Distributed tracing, logs and metrics: Elasticsearch + Kibana
 
 * Micrometer Observation → OpenTelemetry SDK → **OTLP** → Elastic **APM Server** → Elasticsearch → **Kibana APM**.

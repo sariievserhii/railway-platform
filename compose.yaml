@@ -20,9 +20,16 @@ x-java-tls: &java-tls >-
   -Djavax.net.ssl.trustStoreType=PKCS12
   -Djavax.net.ssl.trustStorePassword=${TRUSTSTORE_PASSWORD:?}
 
+# JVM options for every Java service (read by the java launcher itself, so no image rebuild is needed).
+# Serial GC, chosen explicitly (measured with load-test/measure.sh, see README "JVM and GC"): with heaps under
+# 600 MB its pauses are ~20 ms, no better than G1 here, and G1 without CPU limits was clearly worse.
+# Overridable for experiments: JVM_OPTS=... docker compose up -d   (see load-test/measure.sh)
+x-jvm-opts: &jvm-opts ${JVM_OPTS:--XX:+UseSerialGC -Xlog:gc:stdout:uptime,level,tags}
+
 x-service-env: &service-env
   EUREKA_URL: *eureka-url
   JAVA_TOOL_OPTIONS: *java-tls
+  JDK_JAVA_OPTIONS: *jvm-opts
   # Keycloak: keys fetched over TLS inside the network; issuer = the public URL users log in at
   JWKS_URI: https://keycloak:8443/auth/realms/railway/protocol/openid-connect/certs
   JWT_ISSUER: https://localhost/auth/realms/railway
@@ -53,6 +60,7 @@ x-jvm-limits: &jvm-limits
   resources:
     limits:
       memory: 768M   # heap = 75% (MaxRAMPercentage in Dockerfile)
+      cpus: ${JVM_CPUS:-0}   # 0 = no limit (measured: a 2-CPU limit did not help); set it when moving to G1
 
 x-kafka-jaas-users: &kafka-jaas >-
   org.apache.kafka.common.security.plain.PlainLoginModule required
@@ -404,6 +412,7 @@ services:
       - "127.0.0.1:8761:8761"   # dashboard: eureka / EUREKA_PASSWORD
     environment:
       EUREKA_HOSTNAME: discovery-server
+      JDK_JAVA_OPTIONS: *jvm-opts
       EUREKA_PASSWORD: ${EUREKA_PASSWORD:?}
     deploy: *jvm-limits
 
@@ -445,6 +454,7 @@ services:
       resources:
         limits:
           memory: 768M
+          cpus: ${JVM_CPUS:-0}
 
   line-service:
     build: { context: ., args: { MODULE: line-service } }
