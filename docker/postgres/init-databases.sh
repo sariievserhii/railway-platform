@@ -16,3 +16,4 @@ create line_db         line_svc         "$LINE_DB_PASSWORD"
 create dispatch_db     dispatch_svc     "$DISPATCH_DB_PASSWORD"
 create notification_db notification_svc "$NOTIFICATION_DB_PASSWORD"
 create keycloak_db     keycloak         "$KEYCLOAK_DB_PASSWORD"
+create sonar_db        sonar            "$SONAR_DB_PASSWORD"   # optional SonarQube (also created by scripts/sonar-scan.sh)

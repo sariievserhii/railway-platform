@@ -47,3 +47,8 @@ reports/
 # web console (npm)
 web-console/node_modules/
 web-console/dist/
+web-console/coverage/
+
+# SonarQube analysis working data (scripts/sonar-scan.sh)
+.sonar/
+**/.scannerwork/

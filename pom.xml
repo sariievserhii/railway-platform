@@ -39,6 +39,13 @@
         <archunit.version>1.5.1</archunit.version>
         <!-- OpenAPI descriptions (services) and Swagger UI (gateway); 3.x is the line for Spring Boot 4 -->
         <springdoc.version>3.2.1</springdoc.version>
+        <!-- code quality: test coverage (JaCoCo) and SonarQube analysis (scripts/sonar-scan.sh) -->
+        <jacoco.version>0.8.16</jacoco.version>
+        <!-- false by default; -DskipTests skips unit AND integration tests -->
+        <skipTests>false</skipTests>
+        <sonar.projectKey>railway-platform</sonar.projectKey>
+        <sonar.projectName>Railway platform (Java services)</sonar.projectName>
+        <sonar.host.url>http://localhost:9000</sonar.host.url>
         <!-- security overrides of transitive versions (found by scripts/scan-vulnerabilities.sh and IntelliJ's
              vulnerable-library inspection); remove each once Spring Boot / Spring Cloud ship a fixed version -->
         <!-- versions Spring Boot manages: overriding its property is the supported way -->
@@ -169,9 +176,37 @@
                     </annotationProcessorPaths>
                 </configuration>
             </plugin>
+            <!-- test coverage for SonarQube: the agent records what unit AND integration tests execute (both runners
+                 pick up the argLine it sets, into one jacoco.exec); the XML report is written in "verify", after the
+                 integration tests: target/site/jacoco/jacoco.xml, where SonarQube's Java analyzer looks for it -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
         <pluginManagement>
             <plugins>
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>5.9.0.7382</version>
+                </plugin>
                 <plugin>
                     <!-- Boot's repackaging copies even "provided" dependencies into the executable jar: keep Lombok out -->
                     <groupId>org.springframework.boot</groupId>
@@ -189,6 +224,10 @@
                     <!-- Testcontainers needs to find Docker; integration tests are named *IT and run by failsafe -->
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-failsafe-plugin</artifactId>
+                    <configuration>
+                        <!-- honour -DskipTests like surefire does (failsafe otherwise ignores it here) -->
+                        <skipTests>${skipTests}</skipTests>
+                    </configuration>
                     <executions>
                         <execution>
                             <goals>

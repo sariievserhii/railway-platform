@@ -34,5 +34,7 @@ need REDIS_PASSWORD
 need ELASTIC_PASSWORD; need KIBANA_SYSTEM_PASSWORD; need KIBANA_ENCRYPTION_KEY "$(rand)$(rand)"; need APM_ES_PASSWORD; need APM_SECRET_TOKEN
 # --- TLS key stores (scripts/init-certs.sh) ---
 need TRUSTSTORE_PASSWORD; need KAFKA_KEYSTORE_PASSWORD
+# code quality (optional SonarQube, scripts/sonar-scan.sh); SonarQube requires upper/lower case, digit and symbol
+need SONAR_DB_PASSWORD; need SONAR_ADMIN_PASSWORD "$(rand)Sq1-"
 
 echo "$added secret(s) added to .env"

@@ -194,6 +194,31 @@ Keycloak's page); **Try it out** then calls the real API through the edge and th
 The edge reads `docker/nginx/*.conf` from bind mounts: after changing only those files, apply them with
 `docker compose exec edge nginx -s reload` (an unchanged image doesn't recreate the container).
 
+## Code quality: SonarQube
+
+A local **SonarQube Community Build** (compose profile `quality`, http://localhost:9000) analyses two projects:
+`railway-platform` (the Java modules, with the coverage of unit **and** integration tests from JaCoCo) and
+`railway-web-console` (TypeScript, with Vitest coverage).
+
+```bash
+sh scripts/sonar-scan.sh                          # all tests with coverage, then both analyses (~10 min)
+SKIP_TESTS=1 sh scripts/sonar-scan.sh             # reuse the last coverage, analyses only (~3 min)
+MAKE_ROOM=1 sh scripts/sonar-scan.sh              # not enough Docker memory: pause Elasticsearch/APM meanwhile
+```
+
+The script creates SonarQube's database in the stack's TLS-only Postgres, replaces the default `admin/admin` with
+`SONAR_ADMIN_PASSWORD` from `.env`, uses a token that's revoked at the end, and prints each project's quality gate
+and measures.
+
+* **Memory:** SonarQube needs ~2 GB and the scanner ~1.5 GB. The script checks free Docker memory before starting
+  either (running them without it first breaks Docker's DNS, then hangs the whole engine) and runs the tests
+  *before* SonarQube starts, because Testcontainers and SonarQube don't fit together next to the stack.
+* **Result:** both quality gates pass with **0 open issues**. Two CSRF findings were reviewed and are documented in
+  the code (stateless bearer-token APIs; Eureka accepts only JSON/XML, which was tested); the others were fixed.
+* **Coverage:** Java 61%, web console 46% (pages are tested through the browser checks, not unit tests yet).
+
+`./mvnw verify` writes `target/site/jacoco/` in every module; `cd web-console && npm run coverage` writes `coverage/`.
+
 ## Database: Liquibase
 
 Each service owns its database and schema (`src/main/resources/db/changelog`, SQL changesets). Hibernate only
