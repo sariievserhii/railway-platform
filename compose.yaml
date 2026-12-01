@@ -1,16 +1,480 @@
-services:
+name: railway
+
+# Setup (once):  sh scripts/init-env.sh   (secrets -> .env)
+#                sh scripts/init-certs.sh (private CA + TLS certificates -> certs/)
+# Every secret comes from .env; ${VAR:?} makes compose refuse to start when one is missing, so nothing can
+# silently fall back to a well-known default.
+#
+# Exposure: only the nginx edge (443, and 80 which redirects) listens on all interfaces. Every other port is
+# bound to 127.0.0.1 (this machine only, for IDE / admin use) or not published at all.
+# Encryption: TLS on every hop to infrastructure (edge, gateway, Keycloak, Postgres, Kafka, Redis,
+# Elasticsearch, APM server, Kibana). Gateway -> service and service -> service calls stay plain HTTP inside the
+# private Docker network (still authenticated with the caller's JWT).
+
+x-eureka-url: &eureka-url http://eureka:${EUREKA_PASSWORD:?run scripts/init-env.sh}@discovery-server:8761/eureka
+
+# JVM trust: only the internal CA (public certificate, not a secret) - used for Postgres, Kafka, Redis,
+# Keycloak's JWKS and the APM server
+x-java-tls: &java-tls >-
+  -Djavax.net.ssl.trustStore=/certs/truststore.p12
+  -Djavax.net.ssl.trustStoreType=PKCS12
+  -Djavax.net.ssl.trustStorePassword=${TRUSTSTORE_PASSWORD:?}
+
+x-service-env: &service-env
+  EUREKA_URL: *eureka-url
+  JAVA_TOOL_OPTIONS: *java-tls
+  # Keycloak: keys fetched over TLS inside the network; issuer = the public URL users log in at
+  JWKS_URI: https://keycloak:8443/auth/realms/railway/protocol/openid-connect/certs
+  JWT_ISSUER: https://localhost/auth/realms/railway
+  DB_HOST: postgres
+  DB_URL_PARAMS: ?sslmode=verify-full&sslrootcert=/certs/ca.crt
+  KAFKA_BOOTSTRAP: kafka:9092
+  SPRING_KAFKA_SECURITY_PROTOCOL: SASL_SSL
+  SPRING_KAFKA_PROPERTIES_SASL_MECHANISM: PLAIN
+  OTLP_ENDPOINT: https://apm-server:8200
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_HEADERS_AUTHORIZATION: Bearer ${APM_SECRET_TOKEN:?}
+  MANAGEMENT_OPENTELEMETRY_LOGGING_EXPORT_OTLP_HEADERS_AUTHORIZATION: Bearer ${APM_SECRET_TOKEN:?}
+  MANAGEMENT_OTLP_METRICS_EXPORT_HEADERS_AUTHORIZATION: Bearer ${APM_SECRET_TOKEN:?}
+  DEPLOY_ENV: docker
+
+x-java-certs: &java-certs
+  - ./certs/truststore.p12:/certs/truststore.p12:ro
+  - ./certs/ca.crt:/certs/ca.crt:ro
+
+x-depends-infra: &depends-infra
   postgres:
-    image: 'postgres:latest'
-    environment:
-      - 'POSTGRES_DB=mydatabase'
-      - 'POSTGRES_PASSWORD=secret'
-      - 'POSTGRES_USER=myuser'
+    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
+  discovery-server:
+    condition: service_started
+
+x-jvm-limits: &jvm-limits
+  resources:
+    limits:
+      memory: 768M   # heap = 75% (MaxRAMPercentage in Dockerfile)
+
+x-kafka-jaas-users: &kafka-jaas >-
+  org.apache.kafka.common.security.plain.PlainLoginModule required
+  username="admin" password="${KAFKA_ADMIN_PASSWORD:?}"
+  user_admin="${KAFKA_ADMIN_PASSWORD:?}"
+  user_line_service="${KAFKA_LINE_PASSWORD:?}"
+  user_dispatch_service="${KAFKA_DISPATCH_PASSWORD:?}"
+  user_notification_service="${KAFKA_NOTIFICATION_PASSWORD:?}";
+
+x-kafka-secrets: &kafka-secrets
+  - ./docker/kafka:/opt/railway:ro
+  - ./certs/kafka.keystore.p12:/etc/kafka/secrets/kafka.keystore.p12:ro
+  - ./certs/truststore.p12:/etc/kafka/secrets/truststore.p12:ro
+
+services:
+  # ------------------------------------------------------------------ edge (the only public entry point)
+  edge:
+    image: nginx:1.30.8-alpine
     ports:
-      - '5432'
-  rabbitmq:
-    image: 'rabbitmq:latest'
-    environment:
-      - 'RABBITMQ_DEFAULT_PASS=secret'
-      - 'RABBITMQ_DEFAULT_USER=myuser'
+      - "443:443"
+      - "80:80"     # redirects to https
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro
+      - ./certs/edge.crt:/etc/nginx/certs/edge.crt:ro
+      - ./certs/edge.key:/etc/nginx/certs/edge.key:ro
+      - ./certs/ca.crt:/etc/nginx/certs/ca.crt:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health"]
+      interval: 10s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  # ------------------------------------------------------------------ identity (login, MFA, tokens)
+  keycloak:
+    image: keycloak/keycloak:26.8.2
+    command: ["start", "--import-realm"]
     ports:
-      - '5672'
+      - "127.0.0.1:8443:8443"   # admin console for this machine only: https://localhost:8443/auth/admin
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: kcadmin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db?sslmode=verify-full&sslrootcert=/opt/keycloak/conf/certs/ca.crt
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/certs/keycloak.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/certs/keycloak.key
+      KC_HTTPS_PROTOCOLS: TLSv1.3,TLSv1.2
+      # public URL (through the edge); the token issuer is always this, whichever way Keycloak is reached
+      KC_HOSTNAME: https://localhost/auth
+      KC_HOSTNAME_ADMIN: https://localhost:8443/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"   # services/scripts may call https://keycloak:8443 directly
+      KC_PROXY_HEADERS: xforwarded              # real client IP for brute-force detection and events
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_SCHEME: http           # health on the internal management port only (not published)
+      KC_LOG_LEVEL: info
+      # values for the ${...} placeholders in the realm file
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?}
+      DISPATCHER_PASSWORD: ${DISPATCHER_PASSWORD:?}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:?}
+      ADMIN_CLIENT_SECRET: ${ADMIN_CLIENT_SECRET:?}
+      OPERATOR_CLIENT_SECRET: ${OPERATOR_CLIENT_SECRET:?}
+      DISPATCHER_CLIENT_SECRET: ${DISPATCHER_CLIENT_SECRET:?}
+      VIEWER_CLIENT_SECRET: ${VIEWER_CLIENT_SECRET:?}
+    volumes:
+      - ./docker/keycloak/railway-realm.json:/opt/keycloak/data/import/railway-realm.json:ro
+      - ./certs/keycloak.crt:/opt/keycloak/conf/certs/keycloak.crt:ro
+      - ./certs/keycloak.key:/opt/keycloak/conf/certs/keycloak.key:ro
+      - ./certs/ca.crt:/opt/keycloak/conf/certs/ca.crt:ro
+    healthcheck:
+      # no curl in the image: plain HTTP/1.1 over bash's /dev/tcp against the management port
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      start_period: 60s
+      retries: 30
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy: *jvm-limits
+
+  # ------------------------------------------------------------------ infrastructure
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: postgres
+      STATION_DB_PASSWORD: ${STATION_DB_PASSWORD:?}
+      LINE_DB_PASSWORD: ${LINE_DB_PASSWORD:?}
+      DISPATCH_DB_PASSWORD: ${DISPATCH_DB_PASSWORD:?}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    # postgres refuses a private key that others can read: copy it, owned by postgres, mode 600
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -o postgres -g postgres -m 600 /certs/postgres.key /var/lib/postgresql/server.key &&
+        install -o postgres -g postgres -m 644 /certs/postgres.crt /var/lib/postgresql/server.crt &&
+        exec docker-entrypoint.sh "$$@"
+      - --
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/server.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    ports:
+      # host 15432 (not 5432): a local PostgreSQL often already owns 5432. From the IDE use DB_PORT=15432.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
+    volumes:
+      - ./docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+      - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./certs/postgres.crt:/certs/postgres.crt:ro
+      - ./certs/postgres.key:/certs/postgres.key:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+
+  kafka:
+    image: apache/kafka:4.1.2
+    ports:
+      - "127.0.0.1:9094:9094"   # for services started from the IDE (SASL over TLS required)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      # every listener, including the controller's, is TLS-encrypted and requires SASL authentication
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:SASL_SSL,INTERNAL:SASL_SSL,EXTERNAL:SASL_SSL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # TLS: set as plain broker properties (the image's *_FILENAME/*_CREDENTIALS helpers only kick in for
+      # listeners literally named SSL://, ours are named INTERNAL/EXTERNAL/CONTROLLER)
+      KAFKA_SSL_KEYSTORE_LOCATION: /etc/kafka/secrets/kafka.keystore.p12
+      KAFKA_SSL_KEYSTORE_PASSWORD: ${KAFKA_KEYSTORE_PASSWORD:?}
+      KAFKA_SSL_KEY_PASSWORD: ${KAFKA_KEYSTORE_PASSWORD:?}
+      KAFKA_SSL_KEYSTORE_TYPE: PKCS12
+      # the broker is also a client of itself (controller, inter-broker): it verifies its own certificate
+      KAFKA_SSL_TRUSTSTORE_LOCATION: /etc/kafka/secrets/truststore.p12
+      KAFKA_SSL_TRUSTSTORE_TYPE: PKCS12
+      KAFKA_SSL_TRUSTSTORE_PASSWORD: ${TRUSTSTORE_PASSWORD:?}
+      KAFKA_SSL_ENABLED_PROTOCOLS: TLSv1.3,TLSv1.2
+      KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+      KAFKA_SASL_MECHANISM_INTER_BROKER_PROTOCOL: PLAIN
+      KAFKA_SASL_MECHANISM_CONTROLLER_PROTOCOL: PLAIN
+      KAFKA_LISTENER_NAME_INTERNAL_PLAIN_SASL_JAAS_CONFIG: *kafka-jaas
+      KAFKA_LISTENER_NAME_EXTERNAL_PLAIN_SASL_JAAS_CONFIG: *kafka-jaas
+      KAFKA_LISTENER_NAME_CONTROLLER_PLAIN_SASL_JAAS_CONFIG: *kafka-jaas
+      # authorization: deny by default, only ACLs from kafka-init grant access
+      KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+      KAFKA_SUPER_USERS: User:admin
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      RAILWAY_KAFKA_ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?}
+      RAILWAY_TRUSTSTORE_PASSWORD: ${TRUSTSTORE_PASSWORD:?}
+    volumes: *kafka-secrets
+    healthcheck:
+      test: ["CMD-SHELL", "sh /opt/railway/client-admin.sh && /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 --command-config /tmp/admin.properties > /dev/null 2>&1"]
+      interval: 10s
+      retries: 15
+
+  kafka-init:
+    image: apache/kafka:4.1.2
+    entrypoint: ["sh", "/opt/railway/init-kafka.sh"]
+    environment:
+      RAILWAY_KAFKA_ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?}
+      RAILWAY_TRUSTSTORE_PASSWORD: ${TRUSTSTORE_PASSWORD:?}
+    volumes:
+      - ./docker/kafka:/opt/railway:ro
+      - ./certs/truststore.p12:/etc/kafka/secrets/truststore.p12:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.1   # maintained fork of the abandoned provectuslabs/kafka-ui
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: railway
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_PROPERTIES_SECURITY_PROTOCOL: SASL_SSL
+      KAFKA_CLUSTERS_0_PROPERTIES_SSL_TRUSTSTORE_LOCATION: /certs/truststore.p12
+      KAFKA_CLUSTERS_0_PROPERTIES_SSL_TRUSTSTORE_TYPE: PKCS12
+      KAFKA_CLUSTERS_0_PROPERTIES_SSL_TRUSTSTORE_PASSWORD: ${TRUSTSTORE_PASSWORD:?}
+      KAFKA_CLUSTERS_0_PROPERTIES_SASL_MECHANISM: PLAIN
+      KAFKA_CLUSTERS_0_PROPERTIES_SASL_JAAS_CONFIG: org.apache.kafka.common.security.plain.PlainLoginModule required username="admin" password="${KAFKA_ADMIN_PASSWORD:?}";
+    volumes:
+      - ./certs/truststore.p12:/certs/truststore.p12:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  # shared per-user rate-limit state for every gateway replica (TLS only, password required)
+  redis:
+    image: redis:8.10.3-alpine
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --port 0 --tls-port 6379
+        --tls-cert-file /certs/redis.crt --tls-key-file /certs/redis.key --tls-ca-cert-file /certs/ca.crt
+        --tls-auth-clients no --tls-protocols "TLSv1.2 TLSv1.3"
+        --requirepass "$$REDIS_PASSWORD"
+        --save "" --appendonly no --maxmemory 64mb --maxmemory-policy volatile-ttl
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - ./certs/redis.crt:/certs/redis.crt:ro
+      - ./certs/redis.key:/certs/redis.key:ro
+      - ./certs/ca.crt:/certs/ca.crt:ro
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --tls --cacert /certs/ca.crt -h redis ping | grep -q PONG"]
+      interval: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  # ------------------------------------------------------------------ observability (traces + logs + metrics)
+  # services --OTLP/TLS + secret token--> apm-server --TLS, apm_writer--> elasticsearch <--TLS-- kibana
+  elasticsearch:
+    image: elasticsearch:8.19.26
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.key: certs/elasticsearch.key
+      xpack.security.http.ssl.certificate: certs/elasticsearch.crt
+      xpack.security.http.ssl.certificate_authorities: certs/ca.crt
+      xpack.security.http.ssl.supported_protocols: TLSv1.3,TLSv1.2
+      xpack.security.transport.ssl.enabled: "false"  # single node: no transport traffic
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?}
+      ES_JAVA_OPTS: -Xms768m -Xmx768m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+      - ./certs/elasticsearch.crt:/usr/share/elasticsearch/config/certs/elasticsearch.crt:ro
+      - ./certs/elasticsearch.key:/usr/share/elasticsearch/config/certs/elasticsearch.key:ro
+      - ./certs/ca.crt:/usr/share/elasticsearch/config/certs/ca.crt:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s --cacert config/certs/ca.crt -u elastic:$$ELASTIC_PASSWORD https://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 10s
+      retries: 30
+
+  es-setup:
+    image: elasticsearch:8.19.26
+    entrypoint: ["sh", "/opt/railway/setup.sh"]
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?}
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?}
+      APM_ES_PASSWORD: ${APM_ES_PASSWORD:?}
+    volumes:
+      - ./docker/elasticsearch:/opt/railway:ro
+      - ./certs/ca.crt:/certs/ca.crt:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+
+  # optional (≈1 GB RAM): docker compose --profile ui up -d kibana
+  kibana:
+    image: kibana:8.19.26
+    environment:
+      ELASTICSEARCH_HOSTS: https://elasticsearch:9200
+      ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: /usr/share/kibana/config/certs/ca.crt
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?}
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_CERTIFICATE: /usr/share/kibana/config/certs/kibana.crt
+      SERVER_SSL_KEY: /usr/share/kibana/config/certs/kibana.key
+      SERVER_PUBLICBASEURL: https://localhost:5601
+    ports:
+      - "127.0.0.1:5601:5601"   # https://localhost:5601, log in as elastic / ELASTIC_PASSWORD
+    volumes:
+      - ./certs/kibana.crt:/usr/share/kibana/config/certs/kibana.crt:ro
+      - ./certs/kibana.key:/usr/share/kibana/config/certs/kibana.key:ro
+      - ./certs/ca.crt:/usr/share/kibana/config/certs/ca.crt:ro
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+    profiles: ["ui"]
+
+  apm-server:
+    image: elastic/apm-server:8.19.26
+    command: >
+      apm-server -e --strict.perms=false
+        -E apm-server.host=0.0.0.0:8200
+        -E apm-server.auth.secret_token=${APM_SECRET_TOKEN:?}
+        -E apm-server.ssl.enabled=true
+        -E apm-server.ssl.certificate=/certs/apm-server.crt
+        -E apm-server.ssl.key=/certs/apm-server.key
+        -E apm-server.ssl.supported_protocols=[TLSv1.2,TLSv1.3]
+        -E output.elasticsearch.hosts=["https://elasticsearch:9200"]
+        -E output.elasticsearch.ssl.certificate_authorities=["/certs/ca.crt"]
+        -E output.elasticsearch.username=apm_writer
+        -E output.elasticsearch.password=${APM_ES_PASSWORD:?}
+    ports:
+      - "127.0.0.1:8200:8200"
+    volumes:
+      - ./certs/apm-server.crt:/certs/apm-server.crt:ro
+      - ./certs/apm-server.key:/certs/apm-server.key:ro
+      - ./certs/ca.crt:/certs/ca.crt:ro
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+
+  # ------------------------------------------------------------------ platform
+  discovery-server:
+    build: { context: ., args: { MODULE: discovery-server } }
+    ports:
+      - "127.0.0.1:8761:8761"   # dashboard: eureka / EUREKA_PASSWORD
+    environment:
+      EUREKA_HOSTNAME: discovery-server
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?}
+    deploy: *jvm-limits
+
+  api-gateway:
+    build: { context: ., args: { MODULE: api-gateway } }
+    # not published: reachable only through the edge (https://localhost)
+    environment:
+      <<: *service-env
+      SERVER_PORT: 8443
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_CERTIFICATE: file:/certs/api-gateway.crt
+      SERVER_SSL_CERTIFICATE_PRIVATE_KEY: file:/certs/api-gateway.key
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_SSL: "true"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - ./certs/truststore.p12:/certs/truststore.p12:ro
+      - ./certs/api-gateway.crt:/certs/api-gateway.crt:ro
+      - ./certs/api-gateway.key:/certs/api-gateway.key:ro
+    depends_on:
+      discovery-server:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    deploy: *jvm-limits
+
+  # ------------------------------------------------------------------ business services (not published)
+  station-service:
+    build: { context: ., args: { MODULE: station-service } }
+    environment:
+      <<: *service-env
+      DB_USER: station_svc
+      DB_PASSWORD: ${STATION_DB_PASSWORD:?}
+    volumes: *java-certs
+    depends_on: *depends-infra
+    deploy:
+      replicas: 2   # two instances -> gateway load-balances between them (see X-Served-By header)
+      resources:
+        limits:
+          memory: 768M
+
+  line-service:
+    build: { context: ., args: { MODULE: line-service } }
+    environment:
+      <<: *service-env
+      DB_USER: line_svc
+      DB_PASSWORD: ${LINE_DB_PASSWORD:?}
+      SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG: org.apache.kafka.common.security.plain.PlainLoginModule required username="line_service" password="${KAFKA_LINE_PASSWORD:?}";
+    volumes: *java-certs
+    depends_on: *depends-infra
+    deploy: *jvm-limits
+
+  dispatch-service:
+    build: { context: ., args: { MODULE: dispatch-service } }
+    environment:
+      <<: *service-env
+      DB_USER: dispatch_svc
+      DB_PASSWORD: ${DISPATCH_DB_PASSWORD:?}
+      SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG: org.apache.kafka.common.security.plain.PlainLoginModule required username="dispatch_service" password="${KAFKA_DISPATCH_PASSWORD:?}";
+    volumes: *java-certs
+    depends_on: *depends-infra
+    deploy: *jvm-limits
+
+  notification-service:
+    build: { context: ., args: { MODULE: notification-service } }
+    environment:
+      <<: *service-env
+      DB_USER: notification_svc
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG: org.apache.kafka.common.security.plain.PlainLoginModule required username="notification_service" password="${KAFKA_NOTIFICATION_PASSWORD:?}";
+    volumes: *java-certs
+    depends_on: *depends-infra
+    deploy: *jvm-limits
+
+volumes:
+  pgdata:
+  esdata:

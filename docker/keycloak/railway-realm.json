@@ -1,0 +1,185 @@
+{
+  "realm": "railway",
+  "displayName": "Railway Platform",
+  "enabled": true,
+  "sslRequired": "all",
+
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+
+  "passwordPolicy": "length(12) and notUsername and passwordHistory(3)",
+
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 1000,
+  "minimumQuickLoginWaitSeconds": 60,
+
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+
+  "roles": {
+    "realm": [
+      { "name": "ADMIN", "description": "Platform administration (actuator, all operations)" },
+      { "name": "OPERATOR", "description": "Manages stations and lines" },
+      { "name": "DISPATCHER", "description": "Schedules and cancels trips" },
+      { "name": "VIEWER", "description": "Read-only access" }
+    ]
+  },
+
+  "clients": [
+    {
+      "clientId": "railway-web",
+      "name": "Railway web console (humans: password + TOTP)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://localhost/*"],
+      "webOrigins": ["https://localhost"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://localhost/*"
+      },
+      "protocolMappers": [
+        { "name": "railway-api audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "railway-api", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "realm roles as roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "roles", "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } }
+      ]
+    },
+    {
+      "clientId": "railway-admin-bot",
+      "name": "Automation with ADMIN rights (client credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ADMIN_CLIENT_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        { "name": "railway-api audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "railway-api", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "realm roles as roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "roles", "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } }
+      ]
+    },
+    {
+      "clientId": "railway-operator-bot",
+      "name": "Automation with OPERATOR rights (client credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${OPERATOR_CLIENT_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        { "name": "railway-api audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "railway-api", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "realm roles as roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "roles", "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } }
+      ]
+    },
+    {
+      "clientId": "railway-dispatcher-bot",
+      "name": "Automation with DISPATCHER rights (client credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${DISPATCHER_CLIENT_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        { "name": "railway-api audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "railway-api", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "realm roles as roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "roles", "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } }
+      ]
+    },
+    {
+      "clientId": "railway-viewer-bot",
+      "name": "Automation with VIEWER rights (client credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${VIEWER_CLIENT_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        { "name": "railway-api audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "railway-api", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "realm roles as roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "roles", "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } }
+      ]
+    }
+  ],
+
+  "users": [
+    {
+      "username": "admin", "enabled": true, "email": "admin@railway.local", "emailVerified": true,
+      "firstName": "Platform", "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "${ADMIN_PASSWORD}", "temporary": false }],
+      "requiredActions": ["CONFIGURE_TOTP"],
+      "realmRoles": ["ADMIN", "OPERATOR", "DISPATCHER"]
+    },
+    {
+      "username": "operator", "enabled": true, "email": "operator@railway.local", "emailVerified": true,
+      "firstName": "Line", "lastName": "Operator",
+      "credentials": [{ "type": "password", "value": "${OPERATOR_PASSWORD}", "temporary": false }],
+      "requiredActions": ["CONFIGURE_TOTP"],
+      "realmRoles": ["OPERATOR"]
+    },
+    {
+      "username": "dispatcher", "enabled": true, "email": "dispatcher@railway.local", "emailVerified": true,
+      "firstName": "Trip", "lastName": "Dispatcher",
+      "credentials": [{ "type": "password", "value": "${DISPATCHER_PASSWORD}", "temporary": false }],
+      "requiredActions": ["CONFIGURE_TOTP"],
+      "realmRoles": ["DISPATCHER"]
+    },
+    {
+      "username": "viewer", "enabled": true, "email": "viewer@railway.local", "emailVerified": true,
+      "firstName": "Read", "lastName": "Only",
+      "credentials": [{ "type": "password", "value": "${VIEWER_PASSWORD}", "temporary": false }],
+      "requiredActions": ["CONFIGURE_TOTP"],
+      "realmRoles": ["VIEWER"]
+    },
+    { "username": "service-account-railway-admin-bot", "enabled": true, "serviceAccountClientId": "railway-admin-bot",
+      "realmRoles": ["ADMIN", "OPERATOR", "DISPATCHER"] },
+    { "username": "service-account-railway-operator-bot", "enabled": true, "serviceAccountClientId": "railway-operator-bot",
+      "realmRoles": ["OPERATOR"] },
+    { "username": "service-account-railway-dispatcher-bot", "enabled": true, "serviceAccountClientId": "railway-dispatcher-bot",
+      "realmRoles": ["DISPATCHER"] },
+    { "username": "service-account-railway-viewer-bot", "enabled": true, "serviceAccountClientId": "railway-viewer-bot",
+      "realmRoles": ["VIEWER"] }
+  ]
+}
