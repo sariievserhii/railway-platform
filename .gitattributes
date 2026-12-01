@@ -1,2 +1,6 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+*.sh text eol=lf
+# files read inside Linux containers keep Unix line endings on every checkout
+docker/** text eol=lf
+Dockerfile text eol=lf
