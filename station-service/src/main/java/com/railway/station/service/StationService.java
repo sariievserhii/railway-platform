@@ -74,7 +74,11 @@ public class StationService {
 
     public Station setActive(String code, boolean active) {
         Station station = require(code);
-        station.setActive(active);
+        if (active) {
+            station.activate();
+        } else {
+            station.deactivate();
+        }
         return station;
     }
 

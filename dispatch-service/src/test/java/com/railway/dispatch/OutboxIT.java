@@ -221,7 +221,7 @@ class OutboxIT extends AbstractDispatchIT {
                 insert into outbox_events (topic, message_key, payload, created_at, published_at)
                 select 't', 'backlog', '{}', now() - interval '30 days', now() - interval '30 days'
                 from generate_series(1, 10)""");
-        OutboxRelay smallBatches = relayWith(4); // 10 rows need 3 batches: 4 + 4 + 2
+        OutboxRelay smallBatches = relayWithSmallCleanupBatches(); // 10 rows need 3 batches: 4 + 4 + 2
 
         assertThat(smallBatches.cleanUp()).isGreaterThanOrEqualTo(10);
         // one batch alone would have left 6: everything gone proves the loop
@@ -285,8 +285,10 @@ class OutboxIT extends AbstractDispatchIT {
         return count == null ? 0 : count;
     }
 
-    private OutboxRelay relayWith(int cleanupBatchSize) {
+    private static final int SMALL_CLEANUP_BATCH = 4;
+
+    private OutboxRelay relayWithSmallCleanupBatches() {
         return new OutboxRelay(jdbc, txManager, mock(), json, TraceContextCarrier.none(),
-                new OutboxProperties(true, 500L, 100, Duration.ofSeconds(1), Duration.ofDays(7), cleanupBatchSize));
+                new OutboxProperties(true, 500L, 100, Duration.ofSeconds(1), Duration.ofDays(7), SMALL_CLEANUP_BATCH));
     }
 }
