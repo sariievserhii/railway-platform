@@ -11,3 +11,6 @@ databaseChangeLog:
   - include:
       file: changes/004-seed-stations-bosnia.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/005-seed-stations-una-railway.sql
+      relativeToChangelogFile: true
