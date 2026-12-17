@@ -320,7 +320,7 @@ services:
   # ------------------------------------------------------------------ observability (traces + logs + metrics)
   # services --OTLP/TLS + secret token--> apm-server --TLS, apm_writer--> elasticsearch <--TLS-- kibana
   elasticsearch:
-    image: elasticsearch:8.19.26
+    image: elasticsearch:9.5.7
     environment:
       discovery.type: single-node
       xpack.security.enabled: "true"
@@ -345,7 +345,7 @@ services:
       retries: 30
 
   es-setup:
-    image: elasticsearch:8.19.26
+    image: elasticsearch:9.5.7
     entrypoint: ["sh", "/opt/railway/setup.sh"]
     environment:
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?}
