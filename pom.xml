@@ -38,7 +38,7 @@
         <opentelemetry-logback-appender.version>2.34.0-alpha</opentelemetry-logback-appender.version>
         <archunit.version>1.5.1</archunit.version>
         <!-- OpenAPI descriptions (services) and Swagger UI (gateway); 3.x is the line for Spring Boot 4 -->
-        <springdoc.version>3.2.1</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <!-- code quality: test coverage (JaCoCo) and SonarQube analysis (scripts/sonar-scan.sh) -->
         <jacoco.version>0.8.16</jacoco.version>
         <!-- false by default; -DskipTests skips unit AND integration tests -->
