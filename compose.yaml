@@ -384,7 +384,7 @@ services:
     profiles: ["ui"]
 
   apm-server:
-    image: elastic/apm-server:9.5.7
+    image: elastic/apm-server:9.6.0
     command: >
       apm-server -e --strict.perms=false
         -E apm-server.host=0.0.0.0:8200
