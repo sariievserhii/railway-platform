@@ -14,7 +14,7 @@ import org.testcontainers.utility.DockerImageName;
 public class PostgresContainers {
 
     /** Same image as compose.yaml, so tests run against what production runs. */
-    public static final DockerImageName IMAGE = DockerImageName.parse("postgres:17.12-alpine");
+    public static final DockerImageName IMAGE = DockerImageName.parse("postgres:18.6-alpine");
 
     @Bean
     @ServiceConnection

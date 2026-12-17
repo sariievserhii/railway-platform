@@ -3,8 +3,8 @@
 A railway-management system: stations, lines, a dispatcher console for trains and trips, and event-driven notifications.
 
 **Stack:** Java 25 · Spring Boot 4.2 · Spring Cloud 2026.0 (Gateway, Eureka, LoadBalancer, Resilience4j) ·
-Spring Security (OAuth2 resource server) · Keycloak 26 · nginx · Redis · PostgreSQL 17 + Liquibase ·
-Apache Kafka 4.1 (KRaft) · OpenTelemetry → Elastic APM → Elasticsearch 8.19 + Kibana · Testcontainers · k6 · Trivy ·
+Spring Security (OAuth2 resource server) · Keycloak 26 · nginx · Redis · PostgreSQL 18 + Liquibase ·
+Apache Kafka 4.3 (KRaft) · OpenTelemetry → Elastic APM → Elasticsearch 9.5 + Kibana · Testcontainers · k6 · Trivy ·
 Docker Compose
 
 ## Architecture
@@ -72,6 +72,8 @@ updated by Dependabot.
 
 Trust `certs/ca.crt` in your browser/OS (or pass `--cacert certs/ca.crt` to curl) to use the HTTPS URLs without warnings.
 Keycloak and Postgres need fresh volumes when switching from an older version of this stack: `docker compose down -v`.
+PostgreSQL 18 keeps its data in a new volume, `pgdata18`; the old PostgreSQL 17 volume (`<project>_pgdata`) is no longer
+used and can be removed with `docker volume rm` once nothing in it is needed (or migrated with `pg_upgrade`/`pg_dump`).
 
 | URL | What |
 |---|---|
@@ -278,8 +280,8 @@ the service crashes in between.
 
 ## Tests: Testcontainers
 
-`./mvnw verify` runs unit tests (surefire) and `*IT` integration tests (failsafe) against **real PostgreSQL 17 and
-Kafka 4.1 containers** (`@ServiceConnection`), with Liquibase migrations and the real security filter chain
+`./mvnw verify` runs unit tests (surefire) and `*IT` integration tests (failsafe) against **real PostgreSQL 18 and
+Kafka 4.3 containers** (`@ServiceConnection`), with Liquibase migrations and the real security filter chain
 (tokens are signed by the test stand-in for Keycloak, `TestJwt`), and a real Redis for the gateway's limiter:
 
 | Module | Integration tests |

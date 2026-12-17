@@ -16,7 +16,7 @@ import org.testcontainers.utility.DockerImageName;
 public class KafkaContainers {
 
     /** Same image as compose.yaml. */
-    public static final DockerImageName IMAGE = DockerImageName.parse("apache/kafka:4.1.2");
+    public static final DockerImageName IMAGE = DockerImageName.parse("apache/kafka:4.3.1");
 
     @Bean
     @ServiceConnection
