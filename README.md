@@ -381,3 +381,17 @@ JVM_OPTS='-XX:+UseG1GC -Xlog:gc:stdout:uptime,level,tags' JVM_CPUS=2 sh load-tes
 * Volumetric DDoS (bandwidth exhaustion) can't be stopped by anything on the same host. Put a CDN / scrubbing
   service (Cloudflare, AWS Shield, …) in front of the edge in production.
 * Secrets live in `.env`. In production use a secret manager (Vault, cloud KMS) and rotate them.
+
+## Data sources
+
+The seed data for the Una railway (stations, lines, line kilometres) is built from public sources:
+
+* Station coordinates: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the
+  [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/). Stops that OpenStreetMap doesn't map
+  are placed by line kilometre between mapped neighbours and marked as estimated.
+* Line kilometres and line status: German Wikipedia, "Bahnstrecke Novi Grad–Knin".
+
+## License
+
+The code is released under the [MIT License](LICENSE). The OpenStreetMap-derived seed data stays under the ODbL
+(see [Data sources](#data-sources)).
