@@ -15,7 +15,7 @@ import org.testcontainers.utility.DockerImageName;
 public class RedisContainers {
 
     /** Same image as compose.yaml. */
-    public static final DockerImageName IMAGE = DockerImageName.parse("redis:8.10.3-alpine");
+    public static final DockerImageName IMAGE = DockerImageName.parse("redis:8.12.2-alpine");
 
     @Bean
     @ServiceConnection(name = "redis")

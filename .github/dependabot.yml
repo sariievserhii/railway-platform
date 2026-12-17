@@ -49,6 +49,11 @@ updates:
     groups:
       base-images:
         patterns: ["*"]
+    ignore:
+      # a major version (Postgres 17 -> 18, Node 24 -> 26, ...) is a migration, not a routine bump:
+      # Postgres needs a new data volume, test containers must move with it; done by hand in one PR
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # every other image used by compose.yaml (Keycloak, Elastic, Redis, kafka-ui, ...)
   - package-ecosystem: docker-compose
@@ -57,9 +62,15 @@ updates:
       interval: weekly
       day: monday
     groups:
+      # Elasticsearch, Kibana and APM Server only work together on the same version: always one PR for all three
+      elastic-stack:
+        patterns: ["elasticsearch", "kibana", "elastic/*"]
       infrastructure-images:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # CI workflows (none yet; ready for when .github/workflows is added)
   - package-ecosystem: github-actions
