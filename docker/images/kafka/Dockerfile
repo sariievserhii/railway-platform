@@ -3,7 +3,7 @@
 #   - the broker's bundled compression libraries replaced by fixed releases: the broker decompresses record
 #     batches sent by producers, so a decompression flaw is reachable over the network
 # Drop this image (use apache/kafka directly) once a Kafka release ships these versions; Dependabot bumps the tag.
-FROM apache/kafka:4.1.2
+FROM apache/kafka:4.3.1
 
 USER root
 RUN apk upgrade --no-cache
