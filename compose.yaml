@@ -289,7 +289,7 @@ services:
 
   # shared per-user rate-limit state for every gateway replica (TLS only, password required)
   redis:
-    image: redis:8.10.3-alpine
+    image: redis:8.12.2-alpine
     command:
       - sh
       - -c
