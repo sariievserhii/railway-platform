@@ -3,7 +3,7 @@
 # Dependabot bumps both base images.
 
 # 1) build the web console (type check, tests, production bundle)
-FROM node:26.14.0-alpine AS web-console
+FROM node:26.15.1-alpine AS web-console
 WORKDIR /build
 COPY web-console/package.json web-console/package-lock.json ./
 RUN npm ci --no-audit --no-fund

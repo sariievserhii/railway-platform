@@ -3,7 +3,7 @@
 #   - gosu (a Go binary built with an outdated Go standard library) replaced by Alpine's su-exec, a tiny C program
 #     with the same "gosu <user> <command>" interface that the official entrypoint uses to drop root
 # Drop this image (use postgres directly) once upstream ships the fixes; Dependabot bumps the tag.
-FROM postgres:18.6-alpine
+FROM postgres:18.7-alpine
 
 # /usr/local/sbin comes first in PATH; the old binary is deleted (not overwritten) so scanners see it gone
 RUN apk upgrade --no-cache \
