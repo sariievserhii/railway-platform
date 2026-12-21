@@ -101,7 +101,7 @@ services:
 
   # ------------------------------------------------------------------ identity (login, MFA, tokens)
   keycloak:
-    image: keycloak/keycloak:26.8.2
+    image: keycloak/keycloak:26.8.3
     command: ["start", "--import-realm"]
     ports:
       - "127.0.0.1:8443:8443"   # admin console for this machine only: https://localhost:8443/auth/admin
@@ -411,7 +411,7 @@ services:
   # Static analysis of the Java services and the web console: sh scripts/sonar-scan.sh starts it and analyses.
   # ~2 GB RAM with the heap caps below, so it is off by default (profile "quality").
   sonarqube:
-    image: sonarqube:26.11.0.134175-community
+    image: sonarqube:26.12.0.136340-community
     profiles: ["quality"]
     ports:
       - "127.0.0.1:9000:9000"   # http://localhost:9000, this machine only (admin / SONAR_ADMIN_PASSWORD)
