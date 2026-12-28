@@ -320,7 +320,7 @@ services:
   # ------------------------------------------------------------------ observability (traces + logs + metrics)
   # services --OTLP/TLS + secret token--> apm-server --TLS, apm_writer--> elasticsearch <--TLS-- kibana
   elasticsearch:
-    image: elasticsearch:9.5.7
+    image: elasticsearch:9.6.0
     environment:
       discovery.type: single-node
       xpack.security.enabled: "true"
@@ -345,7 +345,7 @@ services:
       retries: 30
 
   es-setup:
-    image: elasticsearch:9.5.7
+    image: elasticsearch:9.6.0
     entrypoint: ["sh", "/opt/railway/setup.sh"]
     environment:
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?}
@@ -361,7 +361,7 @@ services:
 
   # optional (≈1 GB RAM): docker compose --profile ui up -d kibana
   kibana:
-    image: kibana:9.5.7
+    image: kibana:9.6.0
     environment:
       ELASTICSEARCH_HOSTS: https://elasticsearch:9200
       ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: /usr/share/kibana/config/certs/ca.crt
